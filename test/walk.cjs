@@ -54,3 +54,39 @@ test('vertical tape stops at the lower of two beveled edges',()=>{
  assert.deepEqual(Tape.edges(g).slice(4).map(x=>x.length),[2.3,2.3,3,2.5])
  assert.equal(Tape.hit([[[0,0],[10,10]],[[10,10],[20,0]]],16,4,2),1)
 })
+test('bounded pool keeps accepting new geometry, including after all slots fill',()=>{
+ const c=new Walk.Cloud(4096)
+ for(let j=0;j<40000;j++){
+ c.frame=1+Math.floor(j/500)
+ c.add([j%400/16,Math.floor(j/400)/16,0],0xff2020)
+ }
+ assert.equal(c.size,4096)
+ assert.equal(c.recycled,40000-4096)
+ for(let i=0;i<c.size;i++)assert.equal(c.find(c.keys[i]),i)
+ c.frame++;c.add([-2,-3,1],42);c.frame++;c.add([-2,-3,1],42)
+ c.frame+=100;c.prune(10000)
+ assert.deepEqual(c.points(),[[-2,-3,1,42,2]])
+ c.reset();assert.equal(c.size,0)
+})
+test('stable plane interiors merge without swallowing the perimeter or colors',()=>{
+ const c=new Walk.Cloud(128),ref={origin:[0,0,0],yaw:0}
+ const fit={ok:true,yaw:0,sides:[-2,2,-3,3,-1,1.5].map(value=>({value}))}
+ for(let t=0;t<2;t++){
+ c.frame++
+ for(let z of [0,1.4])for(let x of [0,.063])c.add([x,3,z],0xabcdef)
+ }
+ c.observe(fit,ref);c.observe(fit,ref);c.prune()
+ assert.equal(c.size,4)
+ c.observe(fit,ref);c.prune()
+ assert.equal(c.size,3);assert.equal(c.merged,1)
+ assert.equal(c.points(true).filter(p=>p[2]>1).length,2)
+ assert(c.points(true).every(p=>p[3]===0xabcdef))
+})
+test('coverage suggests a missing section and points toward it',()=>{
+ const ref={origin:[0,0,0],yaw:0},fit={yaw:0,sides:[-2,2,-3,3,-1.4,1.6].map(value=>({value}))}
+ const pts=[]
+ for(let x=-1.95;x<2;x+=.15)for(let z=-1.35;z<1.6;z+=.15)if(x>-.67||z<.6)pts.push([x,-3,z])
+ const a=Walk.coverage(pts,fit,ref,2)
+ assert.equal(a.label,'Front wall · upper left')
+ assert.equal(Walk.guide(a.target,{transform:{matrix:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}}),'↖ Up left')
+})

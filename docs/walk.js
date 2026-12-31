@@ -57,17 +57,66 @@ function map(points,ref,view,pins){
  const to=r([m[12]-m[8],m[14]-m[10],m[13]-m[9]])
  c.strokeStyle='white';c.lineWidth=5;c.beginPath();c.moveTo(X(at),Y(at));c.lineTo(X(to),Y(to));c.stroke()
  c.beginPath();c.arc(X(at),Y(at),8,0,7);c.fillStyle='white';c.fill()
- $('count').textContent=points.length.toLocaleString()+' points'
+
 }
 $('walkGo').onclick=async()=>{
  $('walkStart').close();notice('')
  const want=$('wantColor').checked,dots=$('liveDots').getContext('2d')
  dots.fillStyle='#67ffe2'
  let session,ended=false,ref=null,cloud,fit,pins,head,target,done,colors,latest=0,calc=0,paint=0,lastDepth=0
+ let advice=null,focus=-1,worker=null,fitting=false
+ function stopWorker(){
+ worker?.terminate();worker=null;fitting=false
+ }
+ function startWorker(){
+ try{
+ worker=new Worker('live-fit.js?v=1.33.0')
+ worker.onmessage=({data})=>{
+ fitting=false
+ if(!ref||ended)return
+ fit=data.fit;cloud.observe(fit,ref)
+ if(focus===data.focus){advice=data.advice;paintCoverage()}
+ else refresh(cloud.points(true,32000))
+ $('finish').disabled=!fit?.ok
+ }
+ worker.onerror=()=>{stopWorker();calc=0}
+ }catch{stopWorker()}
+ }
+ function estimate(){
+ if(fitting)return
+ if(worker){
+ const coords=cloud.snapshot(32000)
+ fitting=true
+ worker.postMessage({coords,ref,focus,previous:advice},[coords.buffer])
+ }else{
+ const stable=cloud.points(true,32000)
+ fit=stable.length>=250?Walk.fit(stable,ref,false):null
+ cloud.observe(fit,ref);refresh(stable)
+ $('finish').disabled=!fit?.ok
+ }
+ }
+ function refresh(stable){
+ advice=Walk.coverage(stable,fit,ref,focus,advice)
+ paintCoverage()
+ }
+ function paintCoverage(){
+ const {maps,face,cell,complete}=advice
+ $('nextZone').textContent=complete?(focus>=0?titles[face]+' covered':'All zones sampled'):advice.label
+ Array.from($('coverage').children).forEach((b,i)=>{
+ b.classList.toggle('focus',i===face&&!complete);b.setAttribute('aria-pressed',i===focus)
+ const ctx=b.querySelector('canvas').getContext('2d')
+ maps[i].forEach((value,j)=>{
+ ctx.fillStyle=value>=1?'#5ee0bf':value>.35?'#a5854e':'#674f32'
+ ctx.fillRect(j%3*30,Math.floor(j/3)*19,26,15)
+ if(!complete&&i===face&&j===cell){ctx.lineWidth=4;ctx.strokeStyle='#fff7ca';ctx.strokeRect(j%3*30+2,Math.floor(j/3)*19+2,22,11)}
+ })
+ })
+ }
  function reset(){
+ stopWorker()
  dots.clearRect(0,0,360,560)
  ;['Left speaker','Center speaker','Right speaker','Mic position'].forEach((label,i)=>$('object').options[i].textContent=label)
- ref=fit=target=head=null;cloud=new Walk.Cloud();pins=[null,null,null,null];calc=paint=0
+ ref=fit=target=head=advice=null;focus=-1;$('coach').hidden=true;if(cloud)cloud.reset();else cloud=new Walk.Cloud();pins=[null,null,null,null];calc=paint=0
  $('front').hidden=false;$('front').disabled=true
  $('again').hidden=$('finish').hidden=$('markers').hidden=$('radar').hidden=true
  $('coverage').replaceChildren();$('object').selectedIndex=0;$('target').style.color='white'
@@ -80,9 +129,9 @@ $('walkGo').onclick=async()=>{
  domOverlay:{root:$('walkXR')},depthSensing:{usagePreference:['cpu-optimized'],dataFormatPreference:['luminance-alpha','float32'],matchDepthView:true}
  })
  session.addEventListener('end',()=>{
- ended=true;$('walkXR').hidden=true
+ ended=true;stopWorker();$('walkXR').hidden=true
  for(const id of ['front','again','finish','pin','walkExit'])$(id).onclick=null
- cloud?.map.clear();colors=null;dots.clearRect(0,0,360,560)
+ cloud=null;colors=null;$('coverage').replaceChildren();dots.clearRect(0,0,360,560)
  if(done)review(done,pins,want)
  })
  const gl=document.createElement('canvas').getContext('webgl2',{xrCompatible:true,alpha:true})
@@ -96,10 +145,16 @@ $('walkGo').onclick=async()=>{
  $('again').onclick=reset
  $('front').onclick=()=>{
  if(!head)return
- ref=head;lastDepth=performance.now()
+ ref=head;startWorker();lastDepth=performance.now()
  $('front').hidden=true;$('again').hidden=$('finish').hidden=$('markers').hidden=$('radar').hidden=false
  $('finish').disabled=$('pin').disabled=true
- $('coverage').replaceChildren(...titles.map(t=>$el('span',t)))
+ $('coverage').replaceChildren(...titles.map((t,i)=>{
+ const b=$el('button',t),canvas=$el('canvas')
+ canvas.width=86;canvas.height=53;b.append(canvas)
+ b.onclick=()=>{focus=focus===i?-1:i;advice=null;refresh(cloud.points(true,32000))}
+ return b
+ }))
+ $('coach').hidden=false;refresh([])
  setHint('Move slowly to build depth. Cover all six surfaces.')
  }
  $('pin').onclick=()=>{
@@ -110,7 +165,7 @@ $('walkGo').onclick=async()=>{
  }
  $('finish').onclick=()=>{
  if(!ref)return
- const result=Walk.fit(cloud.points(true),ref)
+ const result=Walk.fit(cloud.points(true,65000),ref)
  if(!result.ok){setHint('More coverage needed. Sweep across the remaining amber surfaces.');return}
  done=result;session.end()
  }
@@ -130,6 +185,7 @@ $('walkGo').onclick=async()=>{
  head=Walk.facing(view);$('front').disabled=!head
  setHint(head?'Face the screen wall straight on and tap Set front.':'Hold the phone upright toward the screen wall.');return
  }
+ if(advice)$('turn').textContent=advice.complete?(focus>=0?'Tap again for auto':'Ready to review'):Walk.guide(advice.target,view)
  if(t-latest<125)return
  latest=t
  dots.clearRect(0,0,360,560)
@@ -143,17 +199,13 @@ $('walkGo').onclick=async()=>{
  try{if(cloud.sample(view,depth,pixels,dots)>25)lastDepth=t}finally{pixels?.fill(0)}
  }
  $('target').style.color=target?'#70ffce':'white';$('pin').disabled=!target
- if(t-paint>200){map(cloud.points(),ref,view,pins);paint=t}
- if(t-calc>1400){
- const stable=cloud.points(true)
- fit=stable.length>=250?Walk.fit(stable,ref,false):null;calc=t
- Array.from($('coverage').children).forEach((e,i)=>e.classList.toggle('seen',!!fit?.sides[i]))
- $('finish').disabled=!fit?.ok
- }
- if(cloud.map.size>=Walk.limit)setHint('Point limit reached. Review or restart the scan.')
- else if(t-lastDepth>2500)setHint('No depth yet. Move sideways while looking at a textured surface in good light.')
- else if(fit?.ok)setHint(fit.size.join(' × ')+' m · Pass over both slopes, then review.')
- else if(fit)setHint('Sweep the amber surfaces from a few positions. Keep the floor and ceiling in view in turn.')
+ if(t-paint>200){map(cloud.points(false,7500),ref,view,pins);paint=t
+ const removed=cloud.pruned+cloud.merged+cloud.recycled
+ $('count').textContent=cloud.size.toLocaleString()+' points'+(removed?' · '+removed.toLocaleString()+' freed':'')}
+ if(t-calc>1400){estimate();calc=t}
+ if(t-lastDepth>2500)setHint('No depth yet. Move sideways while looking at a textured surface in good light.')
+ else if(fit?.ok)setHint(fit.size.join(' × ')+' m · Check slopes or tap a map to focus.')
+ else if(fit)setHint('Amber needs more views. Tap a map to focus, again for auto.')
  }catch(e){
  notice('Depth capture stopped. Try restarting AR in Chrome, or use the guided corner and slope scans.')
  session.end();return
