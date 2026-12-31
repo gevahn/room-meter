@@ -1,0 +1,282 @@
+'use strict'
+;(()=>{
+const {cols,rows}=Walk
+const titles=['Left','Right','Front','Rear','Floor','Ceiling']
+const $el=(tag,txt='')=>{const e=document.createElement(tag);e.textContent=txt;return e}
+const setHint=t=>{if($('hint').textContent!==t)$('hint').textContent=t}
+$('walk').onclick=()=>{$('walkStart').showModal()}
+$('walkBack').onclick=()=>$('walkStart').close()
+$('walkXR').addEventListener('beforexrselect',e=>e.preventDefault())
+// Draw the opaque XR camera texture to a tiny framebuffer. No camera frame,
+// depth image or XR view is kept past the frame callback.
+function sampler(gl,session){
+ const binding=new XRWebGLBinding(session,gl),program=gl.createProgram()
+ function shader(type,body){
+ const sh=gl.createShader(type)
+ gl.shaderSource(sh,'#version 300 es\n'+body);gl.compileShader(sh)
+ if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error('Shader unavailable')
+ gl.attachShader(program,sh);gl.deleteShader(sh)
+ }
+ shader(gl.VERTEX_SHADER,'out vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=vec2(p.x,1.-p.y);gl_Position=vec4(p*2.-1.,0.,1.);}')
+ shader(gl.FRAGMENT_SHADER,'precision mediump float;in vec2 uv;uniform sampler2D img;out vec4 col;void main(){col=texture(img,uv);}')
+ gl.linkProgram(program)
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('Program unavailable')
+ const target=gl.createFramebuffer(),buf=gl.createRenderbuffer()
+ gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.bindRenderbuffer(gl.RENDERBUFFER,buf)
+ gl.renderbufferStorage(gl.RENDERBUFFER,gl.RGBA8,cols,rows)
+ gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,buf)
+ return view=>{
+ if(!view.camera)return null
+ const tex=binding.getCameraImage(view.camera)
+ if(!tex)return null
+ try{
+ gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.useProgram(program)
+ gl.viewport(0,0,cols,rows);gl.bindTexture(gl.TEXTURE_2D,tex);gl.drawArrays(gl.TRIANGLES,0,3)
+ const bytes=new Uint8Array(cols*rows*4)
+ gl.readPixels(0,0,cols,rows,gl.RGBA,gl.UNSIGNED_BYTE,bytes)
+ if(gl.getError()!==gl.NO_ERROR||!bytes.some((v,i)=>i%4!==3&&v>0))throw Error('No color')
+ return bytes
+ }finally{
+ gl.bindTexture(gl.TEXTURE_2D,null);gl.clear(gl.COLOR_BUFFER_BIT)
+ }
+ }
+}
+function map(points,ref,view,pins){
+ const c=$('liveMap').getContext('2d'),r=Walk.rotate(ref.origin,ref.yaw)
+ c.clearRect(0,0,420,300)
+ const m=view.transform.matrix,at=r([m[12],m[14],m[13]])
+ const subset=[],stride=Math.max(1,Math.floor(points.length/7500))
+ let radius=2
+ for(let i=0;i<points.length;i+=stride){
+ const p=r(points[i]);radius=Math.max(radius,Math.abs(p[0]),Math.abs(p[1]));subset.push([p,points[i][4]])
+ }
+ const f=128/radius,X=p=>210+p[0]*f,Y=p=>154+p[1]*f
+ c.font='bold 22px system-ui';c.fillStyle='white';c.textAlign='center';c.fillText('FRONT',210,22)
+ for(const [p,n] of subset){c.fillStyle=n>1?'#61eac9':'#526e78';c.fillRect(X(p),Y(p),3,3)}
+ for(const p of pins)if(p){const a=r(p);c.fillStyle='#ffcf70';c.fillRect(X(a)-5,Y(a)-5,10,10)}
+ const to=r([m[12]-m[8],m[14]-m[10],m[13]-m[9]])
+ c.strokeStyle='white';c.lineWidth=5;c.beginPath();c.moveTo(X(at),Y(at));c.lineTo(X(to),Y(to));c.stroke()
+ c.beginPath();c.arc(X(at),Y(at),8,0,7);c.fillStyle='white';c.fill()
+ $('count').textContent=points.length.toLocaleString()+' points'
+}
+$('walkGo').onclick=async()=>{
+ $('walkStart').close();notice('')
+ const want=$('wantColor').checked,dots=$('liveDots').getContext('2d')
+ dots.fillStyle='#67ffe2'
+ let session,ended=false,ref=null,cloud,fit,pins,head,target,done,colors,latest=0,calc=0,paint=0,lastDepth=0
+ function reset(){
+ dots.clearRect(0,0,360,560)
+ ;['Left speaker','Center speaker','Right speaker','Mic position'].forEach((label,i)=>$('object').options[i].textContent=label)
+ ref=fit=target=head=null;cloud=new Walk.Cloud();pins=[null,null,null,null];calc=paint=0
+ $('front').hidden=false;$('front').disabled=true
+ $('again').hidden=$('finish').hidden=$('markers').hidden=$('radar').hidden=true
+ $('coverage').replaceChildren();$('object').selectedIndex=0;$('target').style.color='white'
+ setHint('Stand near the center. Face the screen wall straight on and tap Set front.')
+ }
+ try{
+ if(!navigator.xr)throw Error()
+ session=await navigator.xr.requestSession('immersive-ar',{
+ requiredFeatures:['depth-sensing','dom-overlay'],optionalFeatures:want?['camera-access']:[],
+ domOverlay:{root:$('walkXR')},depthSensing:{usagePreference:['cpu-optimized'],dataFormatPreference:['luminance-alpha','float32'],matchDepthView:true}
+ })
+ session.addEventListener('end',()=>{
+ ended=true;$('walkXR').hidden=true
+ for(const id of ['front','again','finish','pin','walkExit'])$(id).onclick=null
+ cloud?.map.clear();colors=null;dots.clearRect(0,0,360,560)
+ if(done)review(done,pins,want)
+ })
+ const gl=document.createElement('canvas').getContext('webgl2',{xrCompatible:true,alpha:true})
+ await gl.makeXRCompatible()
+ session.updateRenderState({baseLayer:new XRWebGLLayer(session,gl)})
+ const space=await session.requestReferenceSpace('local')
+ if(ended)return
+ if(want)try{colors=sampler(gl,session)}catch{}
+ reset();$('walkXR').hidden=false
+ $('walkExit').onclick=()=>session.end()
+ $('again').onclick=reset
+ $('front').onclick=()=>{
+ if(!head)return
+ ref=head;lastDepth=performance.now()
+ $('front').hidden=true;$('again').hidden=$('finish').hidden=$('markers').hidden=$('radar').hidden=false
+ $('finish').disabled=$('pin').disabled=true
+ $('coverage').replaceChildren(...titles.map(t=>$el('span',t)))
+ setHint('Move slowly to build depth. Cover all six surfaces.')
+ }
+ $('pin').onclick=()=>{
+ if(!target||performance.now()-latest>400)return
+ const i=$('object').selectedIndex
+ pins[i]=target;$('object').options[i].textContent=labels[i]+' ✓'
+ $('object').selectedIndex=(i+1)%4
+ }
+ $('finish').onclick=()=>{
+ if(!ref)return
+ const result=Walk.fit(cloud.points(true),ref)
+ if(!result.ok){setHint('More coverage needed. Sweep across the remaining amber surfaces.');return}
+ done=result;session.end()
+ }
+ space.addEventListener?.('reset',()=>{reset();setHint('Tracking origin changed. Set front again to restart.')})
+ function frame(t,f){
+ if(ended)return
+ gl.bindFramebuffer(gl.FRAMEBUFFER,session.renderState.baseLayer.framebuffer)
+ gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)
+ try{
+ const pose=f.getViewerPose(space),view=pose?.views[0]
+ if(!view||pose.emulatedPosition){
+ dots.clearRect(0,0,360,560)
+ target=head=null;$('front').disabled=$('pin').disabled=true
+ setHint('Waiting for tracking. Look at a lit, detailed surface.');return
+ }
+ if(!ref){
+ head=Walk.facing(view);$('front').disabled=!head
+ setHint(head?'Face the screen wall straight on and tap Set front.':'Hold the phone upright toward the screen wall.');return
+ }
+ if(t-latest<125)return
+ latest=t
+ dots.clearRect(0,0,360,560)
+ const depth=f.getDepthInformation(view)
+ target=null
+ if(depth){
+ const d=depth.getDepthInMeters(.5,.5)
+ if(d>.28&&d<9)target=Walk.point(view,.5,.5,d)
+ let pixels
+ if(colors)try{pixels=colors(view)}catch{colors=null}
+ try{if(cloud.sample(view,depth,pixels,dots)>25)lastDepth=t}finally{pixels?.fill(0)}
+ }
+ $('target').style.color=target?'#70ffce':'white';$('pin').disabled=!target
+ if(t-paint>200){map(cloud.points(),ref,view,pins);paint=t}
+ if(t-calc>1400){
+ const stable=cloud.points(true)
+ fit=stable.length>=250?Walk.fit(stable,ref,false):null;calc=t
+ Array.from($('coverage').children).forEach((e,i)=>e.classList.toggle('seen',!!fit?.sides[i]))
+ $('finish').disabled=!fit?.ok
+ }
+ if(cloud.map.size>=Walk.limit)setHint('Point limit reached. Review or restart the scan.')
+ else if(t-lastDepth>2500)setHint('No depth yet. Move sideways while looking at a textured surface in good light.')
+ else if(fit?.ok)setHint(fit.size.join(' × ')+' m · Pass over both slopes, then review.')
+ else if(fit)setHint('Sweep the amber surfaces from a few positions. Keep the floor and ceiling in view in turn.')
+ }catch(e){
+ notice('Depth capture stopped. Try restarting AR in Chrome, or use the guided corner and slope scans.')
+ session.end();return
+ }finally{
+ if(!ended){gl.bindFramebuffer(gl.FRAMEBUFFER,session.renderState.baseLayer.framebuffer);gl.clear(gl.COLOR_BUFFER_BIT);session.requestAnimationFrame(frame)}
+ }
+ }
+ session.requestAnimationFrame(frame)
+ }catch(e){
+ session?.end().catch(()=>{});$('walkXR').hidden=true
+ notice('Walkthrough requires ARCore depth access in Android Chrome. Check camera permission and Google Play Services for AR. Try without color sampling or use the guided scans.')
+ }
+}
+
+function review(model,pins,want){
+ const modal=$('walkReview'),size=model.size.slice(),prior=state.g
+ const slopes=model.slopes.map((s,i)=>s||Room.offsets(prior)[i]?.slice()||null)
+ const colors=state.colors.slice(),mats=state.materials.slice(),drawn=new Set()
+ const points=prior.points.map((p,i)=>(pins[i]?model.local(pins[i]).slice(0,3):p.map((x,k)=>x*size[k]/prior.size[k])).map(x=>Math.round(x*100)/100))
+ const draft={size,slopes,points}
+ let rotation=-.61,lastX,drag,columns=[],valid=false
+ const c=$('model').getContext('2d')
+ const subset=model.points.filter((_,i)=>i%Math.max(1,Math.floor(model.points.length/16000))===0)
+ function render(){
+ const co=Math.cos(rotation),si=Math.sin(rotation),[w,d,h]=size
+ const scale=Math.min(710/(w*Math.abs(co)+d*Math.abs(si)),380/(.48*(w*Math.abs(si)+d*Math.abs(co))+.87*h))
+ const project=([x,y,z])=>[400+scale*((x-w/2)*co-(y-d/2)*si),245+scale*(.48*((x-w/2)*si+(y-d/2)*co)-.87*(z-h/2))]
+ c.clearRect(0,0,800,495);c.fillStyle='#65d6c1';c.globalAlpha=.56
+ for(const p of subset){
+ const [x,y]=project(p)
+ if(x<0||x>=800||y<0||y>=495)continue
+ c.fillStyle=p[3]!=null?'#'+p[3].toString(16).padStart(6,'0'):p[2]>h*.72?'#72edd0':'#72b8df'
+ c.fillRect(x,y,4,4)
+ }
+ c.globalAlpha=1
+ if(!Room.checkSlopes(draft))for(const f of Room.mesh(draft).faces){
+ c.beginPath();for(const p of f.pts)c.lineTo(...project(p));c.closePath()
+ c.lineWidth=f.id>=6?4:1.6;c.strokeStyle=f.id>=6?'#ffbe60':'#c0dee2';c.stroke()
+ }
+ c.font='bold 20px system-ui';c.textAlign='center'
+ points.forEach((p,i)=>{
+ const [x,y]=project(p)
+ c.beginPath();c.arc(x,y,16,0,7);c.fillStyle=pins[i]?'#ffcd74':'#cbf4f4';c.fill()
+ c.fillStyle='#0d2430';c.fillText(labels[i][0],x,y+7)
+ })
+ }
+ function check(){
+ const problem=columns.some(x=>!x.disabled&&(!x.value||!x.validity.valid))?'Check the highlighted measurements.':Room.checkSlopes(draft)||(!validGeometry(draft)?'Keep speakers and the mic inside the walls and below the ceiling. Check any marked positions.':'')
+ valid=!problem;$('walkError').textContent=problem;$('accept').disabled=!valid
+ if(size.every(x=>x>0&&x<=25))render()
+ }
+ function field(parent,label,v,cb,min=.01){
+ const l=$el('label',label),x=$el('input')
+ x.type='number';x.step='.01';x.min=min;x.max=25;x.value=v
+ x.oninput=()=>{cb(+x.value);check()}
+ l.append(x);parent.append(l);columns.push(x);return x
+ }
+ $('summary').textContent=model.points.length.toLocaleString()+' repeated points · Drag to rotate. Gold lines show slopes. Check the dimensions in meters.'
+ for(const id of ['newSize','edges','newPoints','palette'])$(id).replaceChildren()
+ size.forEach((n,i)=>field($('newSize'),['Width','Depth','Height'][i],n,v=>size[i]=v,1))
+ function palette(){
+ $('palette').replaceChildren()
+ for(const face of Room.planes(draft)){
+ const i=face.id
+ if(want&&!drawn.has(i)){
+ const hex=Walk.color(model.points,face)
+ if(hex){
+ colors[i]=hex;drawn.add(i)
+ }
+ }
+ const row=$el('div'),swatch=$el('i'),select=$el('select')
+ row.className='line';swatch.style.backgroundColor=colors[i]
+ row.append($el('span',face.name+(drawn.has(i)?' •':'')),swatch,select)
+ options(select,materials);select.value=mats[i];select.setAttribute('aria-label',face.name+' material')
+ select.onchange=()=>mats[i]=+select.value
+ $('palette').append(row)
+ }
+ $('match').hidden=!drawn.size
+ $('colorInfo').textContent=drawn.size?'• Sampled color. Confirm materials by eye. Color is affected by lighting.':'No camera colors collected. Existing swatches are shown. You can sample a photo later.'
+ }
+ $('match').onclick=()=>{
+ const ids=Room.planes(draft).map(p=>p.id),known=ids.filter(i=>mats[i])
+ let matches=0
+ for(const i of ids){
+ if(!drawn.has(i)||mats[i])continue
+ const distance=j=>Math.hypot(...[1,3,5].map(k=>parseInt(colors[i].slice(k,k+2),16)-parseInt(colors[j].slice(k,k+2),16)))
+ const candidates=known.filter(j=>distance(j)<32)
+ if(candidates.length&&candidates.every(j=>mats[j]===mats[candidates[0]])){mats[i]=mats[candidates[0]];matches++}
+ }
+ palette()
+ $('colorInfo').textContent=matches?matches+' similar surfaces labeled. Check the results before applying.':'Label a sampled surface first. Only similar colors with an unambiguous label are matched.'
+ }
+ for(let i=0;i<4;i++){
+ const row=$el('div'),l=$el('label'),box=$el('input')
+ l.className='check';row.className='edge';box.type='checkbox';box.checked=!!slopes[i]
+ l.append(box,titles[i]+(model.slopes[i]?' · fit':slopes[i]?' · kept':''));row.append(l)
+ const values=slopes[i]||[.6,.45]
+ const fields=values.map((x,k)=>field(row,k?'Drop':'Run',x,v=>values[k]=v))
+ fields.forEach(x=>x.disabled=!box.checked)
+ box.onchange=()=>{slopes[i]=box.checked?values:null;fields.forEach(x=>x.disabled=!box.checked);palette();check()}
+ $('edges').append(row)
+ }
+ $('pinInfo').textContent='From left wall, front wall and floor in meters. Marked positions are labeled ✓. Other positions were scaled from the previous room.'
+ points.forEach((p,i)=>{
+ const row=$el('div');row.className='coords';row.append($el('b',labels[i]+(pins[i]?' ✓':'')))
+ p.forEach((n,j)=>{const x=field(row,'',n,v=>p[j]=v);x.setAttribute('aria-label',labels[i]+' '+['left','front','height'][j])})
+ $('newPoints').append(row)
+ })
+ $('model').onpointerdown=e=>{drag=e.pointerId;lastX=e.clientX;$('model').setPointerCapture(drag)}
+ $('model').onpointermove=e=>{if(e.pointerId===drag&&$('model').hasPointerCapture(drag)){rotation+=(e.clientX-lastX)*.012;lastX=e.clientX;render()}}
+ $('reject').onclick=()=>modal.close()
+ $('accept').onclick=()=>{
+ check();if(!valid)return
+ state.g=structuredClone(draft);state.colors=colors;state.materials=mats;state.custom=true
+ selected=0;geometry();persist();modal.close();notice('Walkthrough applied. Verify speaker and mic positions before measuring.')
+ }
+ modal.onclose=()=>{
+ $('match').onclick=$('model').onpointerdown=$('model').onpointermove=$('accept').onclick=$('reject').onclick=modal.onclose=null
+ c.clearRect(0,0,800,495)
+ for(const id of ['newSize','edges','newPoints','palette'])$(id).replaceChildren()
+ subset.length=model.points.length=0
+ }
+ palette();check();modal.showModal();modal.scrollTop=0
+}
+})()
+

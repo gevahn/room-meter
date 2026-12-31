@@ -13,6 +13,19 @@ Measure changes from room treatments using Android Chrome, a measurement microph
 5. Enable the mic, then start recording on the phone **before** starting the file. Keep the phone still and the tab visible. Finish after playback. If using the optional camera, center the screen in its view. A repeat baseline is the best noise check before moving a panel. Give each take a distinct name.
 6. Compare each octave and inspect the predicted arrival on each speaker trace. Geometry is saved per take. Only compare identical coordinates. Use local project export before clearing browser data.
 
+## Walkthrough scan (experimental)
+
+Use Android Chrome with ARCore depth support. The site checks for WebXR CPU depth and a DOM overlay when starting a session. Color capture is optional. A device that supports AR may still lack either feature in its browser.
+
+1. Turn on the lights, clear a walking path, and stand near the middle facing the screen wall. Select **Walkthrough scan**. Optionally enable color sampling. Tap **Start AR**, then **Set front** when looking straight toward the screen.
+2. Move slowly from side to side, turning toward each wall and tilting toward the floor, flat ceiling and both seams of each slope. Move to another position to fill gaps. Watch your surroundings. The map is a top view. Teal dots show repeat observations in roughly 6 cm cells. Amber surface labels need more coverage. A detected surface is an estimate, not a guarantee of complete coverage.
+3. Optionally point the crosshair at each speaker or a physical target at mic height and tap **Mark**. A mark uses the current depth along the center ray. Check coordinates in review.
+4. **Review** becomes available once the scan finds six plausible boundaries. Drag the point cloud to inspect its fit. Check the full dimensions, slope runs and drops, and speaker positions. Unmarked positions are scaled from your existing room. Undetected slopes from the current model are retained unless you disable them. If color is available, assign one material and choose **Match labeled colors** to reuse that label on similar swatches. Only **Apply room** updates the model. Saved measurements retain their original geometry.
+
+The scanner uses axial depth and tracked camera transforms to accumulate up to 64,000 spatial cells in memory. It searches for perpendicular wall directions near the initial heading, fits opposite planes around the start point, then looks for sloping edges with spatial support along the wall. The acoustic model is a rectangular footprint with optional full-length sloped edges. Furniture may appear in the temporary cloud but is not fitted as acoustic geometry. Curtains, glass, dark surfaces, blank ceilings, incomplete coverage and drift can bias results. Use the other guided scans or manual measurements if tracking is unreliable.
+
+No raw video or depth images are stored. Optional color uses a small temporary GPU sample and spatial cell colors. Only model settings, positions and surface swatches remain after applying or discarding a scan.
+
 ## Measuring sloped ceiling edges in AR
 
 Use **Room → Ceiling slopes → Scan in AR** beside the relevant wall, even if its checkbox is off. Do this separately for each wall.
@@ -34,5 +47,5 @@ The web app stores settings, calibration and summary traces locally. No server r
 
 ## Development
 
-Serve docs over HTTPS or localhost. No runtime packages or build step are required. Run node --test test/check.cjs with FFMPEG set to the FFmpeg executable to include the exact audio and video checks. Rebuilding the included test video with node make-sweep.cjs requires FFmpeg and @napi-rs/canvas. The two JSON examples are generated from test/sim.cjs with docs/dsp.js.
+Serve docs over HTTPS or localhost. No runtime packages or build step are required. Run node --test test/check.cjs test/walk.cjs with FFMPEG set to the FFmpeg executable to include the exact audio and video checks. Rebuilding the included test video with node make-sweep.cjs requires FFmpeg and @napi-rs/canvas. The two JSON examples are generated from test/sim.cjs with docs/dsp.js.
 

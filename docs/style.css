@@ -9,3 +9,15 @@
 #arbar{bottom:max(12px,env(safe-area-inset-bottom));max-height:43%;overflow:auto;padding:12px}
 #arbar p{margin:5px 0 10px;font-size:14px}#arbar #arerror,#reviewError{color:#ffbd83}#arbar #arerror:empty{display:none}#aim{line-height:1;font:bold 32px monospace}
 dialog{width:min(410px,94vw);color:#102c33;border:none;border-radius:16px;padding:22px}dialog::backdrop{background:#081921aa}#reviewError{color:#a33516}#useHeight{width:19px;height:19px;accent-color:#086955}
+
+#walkXR{position:fixed;inset:0;z-index:12;color:white}#walkPanel,#radar{background:#0c252eed;border:1px solid #b7ddd64d;position:absolute;border-radius:16px}
+#radar{top:12px;left:12px;width:min(42vw,29vh,240px);text-align:center;padding:6px;font-size:12px;color:#9debdc}
+#walkPanel{bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(95vw,530px);max-height:44%;overflow:auto;padding:12px}
+#walkPanel button:not(.primary),#object{color:#163641}#hint{color:#e8f6f5;margin:8px 0}#markers{margin-bottom:10px}#target{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:36px/1 monospace;text-shadow:0 0 4px black}
+#coverage{display:flex;gap:4px;flex-wrap:wrap}#coverage span{border-radius:5px;background:#503d26;color:#ffdb97;font-size:12px;padding:3px 6px}#coverage .seen{background:#164e47;color:#80f9dc}
+#walkReview{width:min(94vw,560px);padding:18px;max-height:91dvh}#model{background:#102c33;border-radius:12px;margin:12px 0;touch-action:pan-y}#walkReview h3{font-size:16px;margin:18px 0 4px}#walkReview p{margin:6px 0}#walkReview .actions{position:sticky;bottom:-18px;background:white;padding:12px 0}
+#walkError{color:#a83f20}#walkReview .coords{grid-template-columns:76px repeat(3,minmax(0,1fr))}
+#walkReview .edge{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:6px;align-items:end;margin:6px 0}#walkReview label{margin:0}#walkReview input{padding:8px 4px}#walkReview .check{min-height:39px;gap:5px}#walkReview .check input,#wantColor{width:18px;height:18px;accent-color:#086955}
+#palette .line{display:grid;grid-template-columns:auto 22px 1fr;gap:6px;margin:5px 0}#palette i{border-radius:50%;width:21px;height:21px;border:1px solid #bdceca}#palette select{width:100%}
+
+#liveDots{pointer-events:none;width:100%;height:100%;position:absolute;inset:0}#newPoints .coords label{min-width:0}#walkReview input:invalid{border-color:#c45224}#walkReview .actions{bottom:0;box-shadow:0 -6px 12px #fff9}#walkReview{padding-bottom:0}#walkReview:focus{outline:none}
