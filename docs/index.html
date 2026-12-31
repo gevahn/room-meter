@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102c33"><title>RoomMeter v1.27.0</title><link rel="stylesheet" href="style.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102c33"><title>RoomMeter v1.28.0</title><link rel="stylesheet" href="style.css"></head>
 <body>
-<header><div class="wrap top"><strong><svg width="34" height="34" viewBox="0 0 40 40" fill="none" stroke="#54e0c4" stroke-width="2.2"><path d="M20 2 37 11V29L20 38 3 29V11Z M20 9 31 15V25L20 31 9 25V15Z M20 16 25 18V22L20 24 15 22V18Z"/></svg> RoomMeter <small>1.27.0</small></strong><button id="demo">Explore demo</button>
+<header><div class="wrap top"><strong><svg width="34" height="34" viewBox="0 0 40 40" fill="none" stroke="#54e0c4" stroke-width="2.2"><path d="M20 2 37 11V29L20 38 3 29V11Z M20 9 31 15V25L20 31 9 25V15Z M20 16 25 18V22L20 24 15 22V18Z"/></svg> RoomMeter <small>1.28.0</small></strong><button id="demo">Explore demo</button>
 <nav><button data-tab="room" class="on">Room</button><button data-tab="measure">Measure</button><button data-tab="results">Compare</button></nav></div></header>
 <main class="wrap">
 <div id="notice" role="status" hidden></div>
@@ -16,7 +16,13 @@
 <div id="sample" hidden><p id="photoTip"></p><canvas id="swatch"></canvas><button id="discard">Discard photo</button></div></article>
 </div><div>
 <article><div class="line"><h2>Dimensions</h2><b id="volume"></b></div><p id="dimtip">Example dimensions. Replace with your own or scan the floor corners in Chrome on an ARCore phone.</p>
-<div id="sizes" class="three"></div><details><summary>How to scan</summary><p>Face the screen. Start AR, move slowly to find the floor, then aim at the front left, front right and rear right floor corners in order. Tap each mark. Check the dimensions and enter ceiling height manually. The model assumes straight walls and a flat ceiling.</p></details></article>
+<div id="sizes" class="three"></div><details><summary>How to scan</summary><p>Face the screen. Start AR, move slowly to find the floor, then aim at the front left, front right and rear right floor corners in order. Tap each mark. Check the dimensions and enter ceiling height manually. Add any sloped edges manually below.</p></details></article>
+<article><div class="line"><h2>Ceiling slopes</h2><b id="slopeCount"></b></div>
+<p>Choose the walls where the ceiling angles down. Use the full room height above. Each slope runs the length of its wall.</p>
+<svg viewBox="0 0 320 116" class="sectionView" role="img" aria-label="Cross section showing horizontal run from the wall and vertical drop from ceiling height">
+<path d="M83 99V71L165 18H304V99Z" fill="#e2f1eb"/><path d="M83 99V71L165 18H304" fill="none" stroke="#24655b" stroke-width="3"/><path d="M83 71V18H165" stroke="#63928c" stroke-dasharray="4 3" fill="none"/><path d="M83 71L165 18" stroke="#d58c24" stroke-width="4"/>
+<g fill="#16443d" font-size="12" font-weight="600"><text x="111" y="13">Run</text><text x="43" y="48">Drop</text><text x="183" y="40">Flat ceiling</text><text x="43" y="95">Wall</text></g></svg>
+<div id="slopes"></div></article>
 <article><h2>Positions in meters</h2><p>Face the screen. Measure from the left wall, the screen wall and the floor to each speaker’s acoustic center and the mic capsule.</p><div id="positions"></div><button class="primary wide" data-tab="measure">Set up measurement →</button></article>
 <article><h2>Local project</h2><p>Geometry, material labels and measured summaries stay in this browser. Export to move them to another device.</p><div class="line"><button id="save">Export project</button><label class="file">Open project<input type="file" id="open" accept=".json"></label></div></article>
 </div></div></section>
@@ -43,13 +49,13 @@
 <div id="empty"><article><h2>No measurements yet</h2><p>Record a baseline or use Explore demo to try a synthetic before and after.</p></article></div>
 <div id="analysis" hidden>
 <article><div class="controls"><label>Baseline<select id="before"></select></label><label>Compare with<select id="after"></select></label><label>Speaker<select id="scope"><option>All three</option><option>Left</option><option>Center</option><option>Right</option></select></label></div>
-<div id="bands"></div><p id="caution"></p></article>
+<label id="refitLabel" class="check"><input type="checkbox" id="refit">Reanalyze with current ceiling slopes</label><div id="bands"></div><p id="caution"></p></article>
 <div class="columns"><div><article><div class="line"><h2>Surface contributions</h2><b id="fit"></b></div>
 <p>Estimated first reflection level relative to direct sound. Choose a surface to inspect its timing.</p><div id="ranking"></div><p id="explain"></p></article>
 <article><h2>Measured octave bands</h2><p>Response is relative to the sweep in digital units. Late energy compares 50–400 ms with the first 50 ms. Values are in dB.</p><div id="response"></div></article></div>
 <div><article class="stage"><div class="line"><h2>Energy over time</h2><select id="ear" aria-label="Plot speaker"><option>Left</option><option>Center</option><option>Right</option></select></div><canvas id="plot" width="800" height="480"></canvas><div id="legend"></div><p id="arrival"></p></article>
 <article><h2>Recording quality</h2><div id="quality"></div></article>
-<article><h2>Reading the estimate</h2><p>The solver mirrors each speaker in six room planes and fits nonnegative reflected energy to the measured impulse responses. It accounts for extra path length. It cannot uniquely separate coincident arrivals, furniture, speaker directivity or later bounces. At low frequencies, modes and long wavelengths limit localization.</p><p>Compare several repeat takes. Small changes can be positioning error. Check the measured traces before attributing a difference to a panel.</p></article>
+<article><h2>Reading the estimate</h2><p>The solver mirrors each speaker in the modeled surfaces and fits nonnegative reflected energy to the measured impulse responses. It accounts for extra path length. It cannot uniquely separate coincident arrivals, furniture, speaker directivity or later bounces. At low frequencies, modes and long wavelengths limit localization.</p><p>Compare several repeat takes. Small changes can be positioning error. Check the measured traces before attributing a difference to a panel.</p></article>
 </div></div></div></section></main>
 <div id="ar" hidden><div id="aim">+</div><div id="arbar"><p id="artip"></p><button id="mark">Mark corner</button> <button id="exit">Exit</button></div></div>
 <script src="acoustics.js"></script><script src="app.js"></script><script src="compare.js"></script><script src="capture.js"></script></body></html>

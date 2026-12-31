@@ -34,3 +34,27 @@ test('decoded clips have discrete channels and timing references',{skip:!process
  assert.deepEqual(marks,[72,216,360,504])
  assert.equal(dsp.analyze({samples:mono,rate:48000}).ppm,0)
 })
+test('ceiling bevels clip walls and account for shared corner volume',()=>{
+ const g={...ac.defaults,slopes:[[1,1],[1,1],null,null]}
+ const [w,d,h]=g.size
+ assert(Math.abs(ac.mesh(g).volume-(w*h*d-d))<1e-8)
+ g.slopes=[null,[1,1],null,[1,1]]
+ assert(Math.abs(ac.mesh(g).volume-(w*h*d-d/2-w/2+1/3))<1e-8)
+ assert.deepEqual(ac.paths(g,0).map(p=>p.id),[0,1,2,3,4,5,7,9])
+ assert.equal(ac.checkSlopes(g),'')
+ g.slopes[0]=[w-1,1]
+ assert(ac.checkSlopes(g))
+})
+test('no mirror paths on cut-away ceiling and solver includes sloped surface',()=>{
+ const g={size:[5,6,3],points:[[.5,1,1.8],[2.5,1,1],[4.5,1,1],[.5,4,1.8]],slopes:[[1,1],null,null,null]}
+ const rays=ac.paths(g,0)
+ assert.equal(rays[5].valid,false)
+ assert.equal(rays[6].valid,true)
+ assert(Math.abs(rays[6].point[0]-.15)<1e-7)
+ const m=ac.solve(g,require('../docs/before.json').channels,3,[0])
+ assert.equal(m[5].reason,'No path')
+ assert.equal(m[6].name,'Left slope')
+ g.points[3][2]=2.7
+ assert(ac.checkSlopes(g))
+})
+
