@@ -25,6 +25,8 @@ function slopeFields(){
  updateSlope(i,c.checked?[Math.min(.6,Math.floor(50*free)/100),Math.min(.45,g.size[2]/3)]:null)
  persist();geometry()
  }
+ const scan=document.createElement('button');scan.textContent='Scan in AR';scan.setAttribute('aria-label','Scan '+names[i]+' slope in AR')
+ scan.onclick=()=>startAR(i);row.append(scan)
  if(s){
  const b=document.createElement('b');b.textContent=(Math.atan2(s[1],s[0])*180/Math.PI).toFixed(1)+'°';l.append(b)
  const inputs=document.createElement('div');inputs.className='three'
@@ -70,7 +72,7 @@ function resize(size){
 }
 function geometry(){
  const g=state.g
- $('dimtip').textContent=state.custom?'Dimensions in meters. Resizing scales the positions below. Check them before recording.':'Example room. Replace dimensions or scan three floor corners in Android Chrome. Check height manually.'
+ $('dimtip').textContent=state.custom?'Dimensions in meters. Resizing scales the positions below. Check them before recording.':'Example room. Replace dimensions or scan three floor corners in Android Chrome. Use a slope scan for height or enter it manually.'
  $('volume').textContent=Room.mesh(g).volume.toFixed(1)+' m³'
  $('sizes').replaceChildren()
  g.size.forEach((v,i)=>{

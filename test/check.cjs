@@ -58,3 +58,27 @@ test('no mirror paths on cut-away ceiling and solver includes sloped surface',()
  assert(ac.checkSlopes(g))
 })
 
+const scan=require('../docs/slope')
+test('two views recover slope run, drop and height across orientations',()=>{
+ for(const theta of [0,1,Math.PI,4.5]){
+ const c=Math.cos(theta),s=Math.sin(theta)
+ function at(x,y,z){return {x:2+c*x-s*z,y:y-1.4,z:3+s*x+c*z}}
+ function sight(x,y,run,height){
+ const pos=at(x,y,1),target=at(run,height,.9)
+ const len=Math.hypot(target.x-pos.x,target.y-pos.y,target.z-pos.z)
+ return {...pos,dx:(target.x-pos.x)/len,dy:(target.y-pos.y)/len,dz:(target.z-pos.z)/len}
+ }
+ const marks=[at(0,0,0),at(0,0,2),sight(1.3,1.5,0,2.1),sight(1.35,1.49,.57,2.68),sight(2.6,1.4,0,2.1),sight(2.65,1.38,.57,2.68)]
+ const result=scan.measure(marks)
+ assert.deepEqual([result.run,result.drop,result.height],[.57,.58,2.68])
+ assert.throws(()=>scan.measure([...marks.slice(0,4),marks[2]]),/distance/)
+ assert.throws(()=>scan.measure([...marks.slice(0,4),sight(2.6,1.4,0,2.4)]),/estimates/)
+ assert.throws(()=>scan.measure([marks[1],marks[1]]),/farther/)
+ }
+})
+test('center sight handles off-axis projection',()=>{
+ const p=new Float32Array(16);p[0]=p[5]=2;p[8]=.2
+ const m=new Float32Array(16);m[0]=m[5]=m[10]=1
+ const r=scan.sight({projectionMatrix:p,transform:{matrix:m}})
+ assert(Math.abs(r.dx-.1)<1e-6);assert.equal(r.dz,-1)
+})

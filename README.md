@@ -13,6 +13,17 @@ Measure changes from room treatments using Android Chrome, a measurement microph
 5. Enable the mic, then start recording on the phone **before** starting the file. Keep the phone still and the tab visible. Finish after playback. If using the optional camera, center the screen in its view. A repeat baseline is the best noise check before moving a panel. Give each take a distinct name.
 6. Compare each octave and inspect the predicted arrival on each speaker trace. Geometry is saved per take. Only compare identical coordinates. Use local project export before clearing browser data.
 
+## Measuring sloped ceiling edges in AR
+
+Use **Room → Ceiling slopes → Scan in AR** beside the relevant wall, even if its checkbox is off. Do this separately for each wall.
+
+1. Mark the line where the wall meets the floor twice, at least 1.2 m apart. Spread the marks out on the same wall. Avoid furniture and skirting that sticks out.
+2. Face the wall from beyond the slope. With both feet on the floor, aim at the lower seam (wall to slope) and the upper seam (slope to flat ceiling). Mark each. Stay at roughly the same distance between the marks.
+3. Choose a second clear spot about a meter closer to or farther from that wall. Look where you are going while changing positions. Aim at both seams again. The seams must be straight and parallel to the wall, but you can aim at different points along them.
+4. Check the estimates. Apply the run and drop, and optionally update ceiling height. This keeps speaker and mic heights fixed. Repeat the scan if readings vary. Compare can refit old recordings without rewriting them.
+
+Only the first two marks use AR surface hits. Ceiling measurements project tracked viewing rays into a vertical section through the room. Their intersection estimates the upper seam without requiring a detected ceiling plane. AR drift and aim errors can affect both views. The reported lower seam discrepancy is a consistency check, not a guarantee of accuracy.
+
 ## Method and limits
 
 A worker cross-correlates the four reference chirps to estimate relative clock rate, resamples and performs regularized FFT deconvolution. It aligns each speaker to the largest nearby broadband peak. A strong reflection, automatic gain, resampling, missing channels or receiver processing can bias this. Camera timing uses a transient 16 × 12 brightness sample and frame timestamps. The offset includes sound propagation, display, microphone and camera pipeline latencies. Frame rate limits precision.
