@@ -49,14 +49,52 @@ function mesh(g){
  }
  return {faces,volume}
 }
+// Encode occupied interior cells as three 8-bit indices in room-relative
+// coordinates. Keep at most one sample per ~10 cm cube, no RGB or frames.
+function interior(g,points){
+ const faces=planes(g),grid=g.size.map(v=>Math.ceil(v*10)),bins=new Set()
+ for(const p of points){
+ if(faces.some(f=>f.c-dot3(f.n,p)<.18))continue
+ const [x,y,z]=grid.map((n,k)=>Math.floor(p[k]*n/g.size[k]))
+ bins.add(x*65536+y*256+z)
+ }
+ const dense=[]
+ for(const b of bins){
+ let neighbors=0
+ for(const d of [1,256,65536])neighbors+=Number(bins.has(b+d))+Number(bins.has(b-d))
+ if(neighbors>=2)dense.push(b)
+ }
+ return dense.filter((_,i)=>i%Math.ceil(dense.length/12000)===0)
+}
+function scatter(g){
+ if(!Array.isArray(g.cells))return []
+ const step=g.size.map((v,k)=>v/(g.grid?.[k]||Math.ceil(v*10)))
+ return g.cells.slice(0,12000).map(b=>step.map((v,k)=>(((b>>(16-k*8))&255)+.5)*v))
+}
+// A cluster near a ray means possible interference. No attenuation or
+// object material is inferred from the depth returns.
+function crossing(points,a,b){
+ const d=sub(b,a),length=dist(a,b)
+ if(length<.65)return null
+ const u=d.map(x=>x/length)
+ let hits=0
+ for(const p of points){
+ const t=(p[0]-a[0])*u[0]+(p[1]-a[1])*u[1]+(p[2]-a[2])*u[2]
+ if(t<.32||t>length-.32)continue
+ if((p[0]-a[0]-t*u[0])**2+(p[1]-a[1]-t*u[1])**2+(p[2]-a[2]-t*u[2])**2<.16**2&&++hits>=3)return p
+ }
+ return null
+}
 function paths(g,s){
+ const cloud=scatter(g)
  const a=g.points[s],m=g.points[3],d=dist(a,m),faces=planes(g)
  return faces.map(({name,id,n,c})=>{
  const b=a.map((x,k)=>x+2*(c-dot3(n,a))*n[k])
  const length=dist(b,m),t=(c-dot3(n,m))/dot3(n,sub(b,m))
  const point=m.map((v,j)=>v+t*(b[j]-v))
  const valid=faces.every(p=>dot3(p.n,point)<=p.c+1e-7)
- return {name,id,valid,delay:1000*(length-d)/343,point,gain:valid?(d/length)**2:0}
+ const obstacle=valid&&(crossing(cloud,a,point)||crossing(cloud,point,m))
+ return {name,id,valid,obstacle,delay:1000*(length-d)/343,point,gain:valid?(d/length)**2:0}
  })
 }
 function signal(marker=false){
@@ -102,7 +140,7 @@ function solve(g,channels,band,selection=[0,1,2]){
  let total=0
  for(let [j,s] of selection.entries()){
  const p=arrivals[j],b=channels[s][band],cut=Math.max(.65,1.6*width)
- const isolated=p.map((q,i)=>q.valid&&q.delay>cut&&q.delay<49&&p.every((z,k)=>i===k||!z.valid||Math.abs(z.delay-q.delay)>2*width))
+ const isolated=p.map((q,i)=>q.valid&&!(f>=2000&&q.obstacle)&&q.delay>cut&&q.delay<49&&p.every((z,k)=>i===k||!z.valid||Math.abs(z.delay-q.delay)>2*width))
  isolated.forEach((ok,i)=>{if(ok)hits[i]++})
  for(let n=Math.ceil(cut/step);n<400;n++){
  const t=n*step,y=Math.max(0,b.e[n]-b.tail)
@@ -120,7 +158,7 @@ function solve(g,channels,band,selection=[0,1,2]){
  return names.map((name,i)=>{
  const similarity=Math.max(...gram[i].map((x,k)=>k===i?0:x/Math.sqrt(gram[i][i]*gram[k][k]||1)))
  const level=db(a[i]*arrivals.reduce((sum,p)=>sum+p[i].gain,0)/selection.length)
- return {name,id:arrivals[0][i].id,level,fit,reason:arrivals.every(p=>!p[i].valid)?'No path':arrivals.every(p=>!p[i].valid||p[i].delay>=49)?'Too late':!hits[i]||similarity>.85?'Overlap':!total||fit<.12?'Poor fit':level< -40?'Weak':'',hits:hits[i]}
+ return {name,id:arrivals[0][i].id,level,fit,reason:arrivals.every(p=>!p[i].valid)?'No path':arrivals.every(p=>!p[i].valid||p[i].delay>=49)?'Too late':!hits[i]&&f>=2000&&arrivals.some(p=>p[i].obstacle)?'Obstructed?':!hits[i]||similarity>.85?'Overlap':!total||fit<.12?'Poor fit':level< -40?'Weak':'',hits:hits[i]}
  })
 }
 function scan(points,height){
@@ -128,7 +166,7 @@ function scan(points,height){
  if(Math.max(...points.map(p=>p.y))-Math.min(...points.map(p=>p.y))>.23||Math.abs(u[0]*v[0]+u[1]*v[1])>.26*w*l||Math.min(w,l)<1||Math.max(w,l)>25)throw Error('Use three floor corners forming a right angle, on the same level.')
  return [+w.toFixed(2),+l.toFixed(2),height]
 }
-return {fs,bands,names,defaults,db,offsets,planes,mesh,checkSlopes,paths,signal,sequence,calibration,correction,solve,scan}
+return {fs,bands,names,defaults,db,offsets,planes,mesh,checkSlopes,interior,scatter,paths,signal,sequence,calibration,correction,solve,scan}
 })()
 if(typeof module!=='undefined')module.exports=Room
 

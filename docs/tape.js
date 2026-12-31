@@ -25,6 +25,7 @@ function calibrate(g,values,infer=true){
  const conflict=known.findIndex(items=>items.some(a=>items.some(b=>Math.abs(a.tape/a.length-b.tape/b.length)>Math.max(.02*scale[a.axis],.03/Math.min(a.length,b.length)))))
  const mult=(x,i)=>Math.round(x*scale[i]*100)/100
  const next={size:g.size.map(mult),points:g.points.map(p=>p.map(mult)),slopes:(g.slopes||[null,null,null,null]).map((s,i)=>s&&[mult(s[0],i>>1),mult(s[1],2)])}
+ if(g.cells){next.cells=g.cells.slice();next.grid=g.grid}
  return {refs,scale,known,conflict,next}
 }
 function hit(lines,x,y,radius){

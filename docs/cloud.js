@@ -77,7 +77,7 @@ class Cloud{
  if(!fit){this.pending.fill(null);this.planes=null;return}
  const faces=fit.sides.map((side,i)=>{
  const a=this.pending[i]
- if(!side){this.pending[i]=null;return null}
+ if(!side||side.held||side.marked){this.pending[i]=null;return null}
  if(!a||Math.abs(a.yaw-fit.yaw)>.026||Math.abs(side.value-a.value)>.085){
  this.pending[i]={yaw:fit.yaw,value:side.value,streak:1}
  return null
@@ -279,73 +279,123 @@ function slope(points,size,i){
  }
  return best?[best.run,best.drop]:null
 }
-function fit(points,ref,full=true){
- const yaw=orientation(points,ref),r=rotate(ref.origin,yaw)
+function fit(points,ref,full=true,{front,previous,prior}={}){
+ const locked=previous?.sides.slice(0,4).filter(a=>a?.streak>=2).length>=2
+ const yaw=locked?previous.yaw:orientation(points,ref),r=rotate(ref.origin,yaw)
  const aligned=points.map(r)
  const sides=Array.from({length:6},(_,i)=>boundary(aligned,i>>1,i%2))
+ for(let i=0;i<6;i++){
+ const old=previous?.sides[i],side=sides[i]
+ if(!old||Math.abs(previous.yaw-yaw)>.035)continue
+ if(!side&&old.streak>=2)sides[i]={...old,held:true}
+ else if(side&&Math.abs(old.value-side.value)<.10)side.streak=(old.streak||1)+1
+ }
+ if(front)sides[2]={value:r(front)[1],marked:true}
+ // Only review can fill gaps. Preserve the measured end of an axis
+ // when possible, and flag every axis that uses an existing dimension.
+ const assumed=[]
+ if(prior)for(let k=0;k<3;k++){
+ const lo=sides[2*k]?.value,hi=sides[2*k+1]?.value
+ if(hi-lo>=1&&hi-lo<=25)continue
+ assumed.push(k)
+ const span=prior[k],start=lo<0&&lo>-span?lo:hi>0&&hi<span?hi-span:-span/2
+ sides[2*k]={value:start,assumed:true}
+ sides[2*k+1]={value:start+span,assumed:true}
+ }
  const size=[0,1,2].map(k=>sides[2*k]&&sides[2*k+1]?round(sides[2*k+1].value-sides[2*k].value):0)
  const ok=size.every(x=>x>=1&&x<=25)
  const local=p=>r(p).map((x,k)=>k===3?x:x-(sides[k*2]?.value??0))
- const result={sides,size,yaw,local,ok}
+ const result={sides,size,yaw,local,ok,assumed}
  if(!ok||!full)return result
  result.points=points.map(local).filter(p=>size.every((v,i)=>p[i]>=-.12&&p[i]<=v+.12))
  result.slopes=[0,1,2,3].map(i=>slope(result.points,size,i))
  return result
+}
+// Known-room scans use the phone pose at the modeled microphone as
+// their only registration. No inferred enclosure, yaw or slope fit.
+function anchored(points,ref,g){
+ const r=rotate(ref.origin,ref.yaw),mic=g.points[3],size=g.size.slice()
+ const local=p=>r(p).map((v,k)=>k===3?v:v+mic[k])
+ return {anchored:true,local,size,ok:true,assumed:[],sides:Array(6).fill({}),
+ slopes:Array(4).fill(null),points:points.map(local).filter(p=>size.every((v,i)=>p[i]>=-.12&&p[i]<=v+.12))}
 }
 function color(points,plane){
  const samples=points.filter(p=>p[3]!=null&&Math.abs(plane.n.reduce((s,x,i)=>s+x*p[i],0)-plane.c)<.075)
  if(samples.length<15)return null
  return '#'+[16,8,0].map(shift=>samples.map(p=>p[3]>>shift&255).sort((a,b)=>a-b)[samples.length>>1].toString(16).padStart(2,'0')).join('')
 }
-// Surface maps use wall-facing left/right, or a top view with front at the top.
-// Count distinct 20 cm patches, not frames or visits to the same spot.
 const labels=['Left wall','Right wall','Front wall','Rear wall','Floor','Ceiling']
-function coverage(points,fit,ref,preferred=-1,previous=null){
- const yaw=fit?.yaw??ref.yaw,r=rotate(ref.origin,yaw)
- const sides=fit?.sides||Array(6).fill(null)
- const bounds=sides.map((side,i)=>side?.value??(i%2?1:-1)*([2.4,3,1.35][i>>1]))
- const charts=sides.map((side,i)=>{
- const axis=i>>1,u=axis===0?1:0,v=axis===2?1:2
- const minU=bounds[u*2],minV=bounds[v*2],w=bounds[u*2+1]-minU,h=bounds[v*2+1]-minV
- const flipX=i===0||i===3,flipY=axis!==2
- const cells=Array.from({length:9},()=>new Set())
- return {axis,u,v,minU,minV,w,h,flipX,flipY,cells,found:!!side}
- })
- for(const p of points){
- const q=r(p)
- for(let i=0;i<6;i++){
- const a=charts[i]
- if(!a.found||Math.abs(q[a.axis]-bounds[i])>.10)continue
- const x=q[a.u]-a.minU,y=q[a.v]-a.minV
- if(x<0||x>=a.w||y<0||y>=a.h)continue
- const col=Math.floor(3*x/a.w),row=Math.floor(3*y/a.h)
- a.cells[(a.flipY?2-row:row)*3+(a.flipX?2-col:col)].add(Math.floor(x*5)*256+Math.floor(y*5))
+// Fixed guide box around the starting pose. Aim and depth returns are
+// independent of the changing fitted planes and of point-cloud pruning.
+class Survey {
+ constructor(ref,size,origin){
+ this.ref=ref
+ this.r=rotate(ref.origin,ref.yaw)
+ this.half=size.map(v=>v/2)
+ this.shift=this.half.map((h,i)=>origin?origin[i]-h:0)
+ this.seen=new Uint16Array(54)
+ this.depth=new Uint16Array(54)
+ }
+ sample(view,depth){
+ const m=view.transform.matrix,o=this.r([m[12],m[14],m[13]])
+ const start=this.half.map((h,k)=>Math.max(-.94,Math.min(.94,(o[k]+this.shift[k])/h)))
+ for(let i=0;i<12;i++)for(let j=0;j<12;j++){
+ const u=(i+.5)/12,v=(j+.5)/12,p=this.r(point(view,u,v,1))
+ let t=Infinity,k=-1
+ const dir=this.half.map((h,a)=>(p[a]-o[a])/h)
+ for(let a=0;a<3;a++){
+ const dist=(Math.sign(dir[a])-start[a])/dir[a]
+ if(dist>0&&dist<t){t=dist;k=a}
+ }
+ if(k<0)continue
+ const face=k*2+Number(dir[k]>0)
+ const pos=(a,flip)=>Math.max(0,Math.min(11,Math.floor(6+6*(flip?-1:1)*(start[a]+dir[a]*t))))
+ const x=pos(k===0?1:0,face===0||face===3),y=pos(k===2?1:2,k!==2)
+ const cell=face*9+Math.floor(y/4)*3+Math.floor(x/4),bit=1<<((y%4)*4+x%4)
+ this.seen[cell]|=bit
+ const d=depth?.getDepthInMeters(u,v)
+ if(d>.28&&d<9)this.depth[cell]|=bit
  }
  }
- const maps=charts.map(a=>a.cells.map(c=>Math.min(1,c.size/Math.max(4,a.w*a.h*25/9*.34))))
+ advice(preferred=-1,previous=null){
+ function fraction(bits){
+ let count=0
+ while(bits){bits&=bits-1;count++}
+ return Math.min(1,count/6)
+ }
+ const grid=bits=>labels.map((_,i)=>Array.from(bits.subarray(i*9,i*9+9),fraction))
+ const maps=grid(this.seen),returns=grid(this.depth)
  const order=preferred>=0?[preferred]:[2,1,3,0,4,5]
- let face=order.find(i=>!sides[i]),cell=4
- if(face==null){
- let lowest=Infinity
- for(const i of order)for(const j of [4,1,7,3,5,0,2,6,8]){
- const value=maps[i][j]
- if(value<lowest){lowest=value;face=i;cell=j}
- }
+ let face=order[0],cell=4
  if(previous&&order.includes(previous.face)&&maps[previous.face][previous.cell]<1){
  face=previous.face;cell=previous.cell
+ }else{
+ for(const i of order)for(const j of [4,1,7,3,5,0,2,6,8]){
+ if(maps[i][j]<maps[face][cell]){face=i;cell=j}
  }
- }else if(previous&&order.includes(previous.face)&&!sides[previous.face])face=previous.face
- const a=charts[face],row=Math.floor(cell/3),col=cell%3
+ }
+ const row=Math.floor(cell/3),col=cell%3,k=face>>1
  const q=[0,0,0]
- q[a.axis]=bounds[face]
- q[a.u]=a.minU+((a.flipX?2-col:col)+.5)*a.w/3
- q[a.v]=a.minV+((a.flipY?2-row:row)+.5)*a.h/3
- const c=Math.cos(yaw),s=Math.sin(yaw)
- const target=[ref.origin[0]+q[0]*c-q[1]*s,ref.origin[1]+q[0]*s+q[1]*c,ref.origin[2]+q[2]]
+ q[k]=face%2?1:-1
+ q[k===0?1:0]=(col-1)*(face===0||face===3?-2:2)/3
+ q[k===2?1:2]=(row-1)*(k===2?2:-2)/3
+ const [x,y,z]=q.map((v,a)=>v*this.half[a]-this.shift[a])
+ const {yaw,origin}=this.ref,c=Math.cos(yaw),s=Math.sin(yaw)
+ const target=[origin[0]+x*c-y*s,origin[1]+x*s+y*c,origin[2]+z]
  const vertical=(face<4?['upper','middle','lower']:['front','middle','rear'])[row]
  const region=cell===4?'center':vertical+' '+['left','center','right'][col]
- const complete=order.every(i=>maps[i].every(x=>x>=1))
- return {maps,face,cell,target,complete,label:labels[face]+(a.found?' · '+region:' · find surface')}
+ return {maps,returns,face,cell,target,complete:maps[face][cell]>=1,label:labels[face]+' · '+region}
+ }
+}
+function wallPoint(view,depth){
+ const values=[]
+ for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
+ const d=depth.getDepthInMeters(.5+i*.012,.5+j*.012)
+ if(d>.28&&d<9)values.push(d)
+ }
+ values.sort((a,b)=>a-b)
+ const median=values[values.length>>1]
+ return values.filter(d=>Math.abs(d-median)<.08).length>=13?point(view,.5,.5,median):null
 }
 function guide(target,view){
  const m=view.transform.matrix,x=target[0]-m[12],y=target[2]-m[13],z=target[1]-m[14]
@@ -354,7 +404,7 @@ function guide(target,view){
  if(d>0&&Math.hypot(u,v)<.22*d)return 'On target · move sideways'
  return ['→ Right','↗ Up right','↑ Up','↖ Up left','← Left','↙ Down left','↓ Down','↘ Down right'][(Math.round(Math.atan2(v,u)*4/Math.PI)+8)%8]
 }
-return {point,facing,rotate,Cloud,fit,color,limit,cols,rows,coverage,guide}
+return {point,facing,rotate,Cloud,fit,anchored,color,limit,cols,rows,Survey,wallPoint,guide}
 })()
 if(typeof module!=='undefined')module.exports=Walk
 

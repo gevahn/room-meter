@@ -4,7 +4,11 @@ const {cols,rows}=Walk
 const titles=['Left','Right','Front','Rear','Floor','Ceiling']
 const $el=(tag,txt='')=>{const e=document.createElement(tag);e.textContent=txt;return e}
 const setHint=t=>{if($('hint').textContent!==t)$('hint').textContent=t}
-$('walk').onclick=()=>{$('walkStart').showModal()}
+$('anchorMic').onchange=()=>{
+ $('anchorInfo').hidden=!$('anchorMic').checked
+ $('anchorInfo').textContent='Start at the modeled mic instead of the room center. Hold the phone '+state.g.points[3].join(' / ')+' m from left wall, front wall and floor. Face straight forward. Room '+state.g.size.join(' × ')+' m. Check these values before starting.'
+}
+$('walk').onclick=()=>{$('anchorMic').onchange();$('walkStart').showModal()}
 $('walkBack').onclick=()=>$('walkStart').close()
 $('walkXR').addEventListener('beforexrselect',e=>e.preventDefault())
 // Draw the opaque XR camera texture to a tiny framebuffer. No camera frame,
@@ -61,23 +65,23 @@ function map(points,ref,view,pins){
 }
 $('walkGo').onclick=async()=>{
  $('walkStart').close();notice('')
+ const anchored=$('anchorMic').checked
+ $('object').options[4].disabled=anchored
  const want=$('wantColor').checked,dots=$('liveDots').getContext('2d')
  dots.fillStyle='#67ffe2'
  let session,ended=false,ref=null,cloud,fit,pins,head,target,done,colors,latest=0,calc=0,paint=0,lastDepth=0
- let advice=null,focus=-1,worker=null,fitting=false
+ let survey,front,wall,advice=null,focus=-1,worker=null,fitting=false
  function stopWorker(){
  worker?.terminate();worker=null;fitting=false
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.33.0')
+ worker=new Worker('live-fit.js?v=1.34.0')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
  fit=data.fit;cloud.observe(fit,ref)
- if(focus===data.focus){advice=data.advice;paintCoverage()}
- else refresh(cloud.points(true,32000))
- $('finish').disabled=!fit?.ok
+ refresh()
  }
  worker.onerror=()=>{stopWorker();calc=0}
  }catch{stopWorker()}
@@ -87,26 +91,27 @@ $('walkGo').onclick=async()=>{
  if(worker){
  const coords=cloud.snapshot(32000)
  fitting=true
- worker.postMessage({coords,ref,focus,previous:advice},[coords.buffer])
+ worker.postMessage({coords,ref,front,previous:fit},[coords.buffer])
  }else{
  const stable=cloud.points(true,32000)
- fit=stable.length>=250?Walk.fit(stable,ref,false):null
- cloud.observe(fit,ref);refresh(stable)
- $('finish').disabled=!fit?.ok
+ fit=stable.length>=250?Walk.fit(stable,ref,false,{front,previous:fit}):null
+ cloud.observe(fit,ref);refresh()
  }
  }
- function refresh(stable){
- advice=Walk.coverage(stable,fit,ref,focus,advice)
+ function refresh(){
+ advice=survey.advice(focus,advice)
  paintCoverage()
  }
  function paintCoverage(){
  const {maps,face,cell,complete}=advice
- $('nextZone').textContent=complete?(focus>=0?titles[face]+' covered':'All zones sampled'):advice.label
+ $('nextZone').textContent=complete?(focus>=0?titles[face]+' viewed':'All zones viewed'):advice.label
  Array.from($('coverage').children).forEach((b,i)=>{
  b.classList.toggle('focus',i===face&&!complete);b.setAttribute('aria-pressed',i===focus)
+ const side=fit?.sides[i]
+ b.firstChild.nodeValue=titles[i]+(i===2&&front?' ⚑':side?.held?' ~':side?' ✓':'')
  const ctx=b.querySelector('canvas').getContext('2d')
  maps[i].forEach((value,j)=>{
- ctx.fillStyle=value>=1?'#5ee0bf':value>.35?'#a5854e':'#674f32'
+ ctx.fillStyle=advice.returns[i][j]>=1?'#5ee0bf':value>=1?'#67aaf9':value?'#ecae49':'#855721'
  ctx.fillRect(j%3*30,Math.floor(j/3)*19,26,15)
  if(!complete&&i===face&&j===cell){ctx.lineWidth=4;ctx.strokeStyle='#fff7ca';ctx.strokeRect(j%3*30+2,Math.floor(j/3)*19+2,22,11)}
  })
@@ -116,11 +121,12 @@ $('walkGo').onclick=async()=>{
  stopWorker()
  dots.clearRect(0,0,360,560)
  ;['Left speaker','Center speaker','Right speaker','Mic position'].forEach((label,i)=>$('object').options[i].textContent=label)
+ front=wall=survey=null;$('object').options[4].textContent='Front wall beside screen'
  ref=fit=target=head=advice=null;focus=-1;$('coach').hidden=true;if(cloud)cloud.reset();else cloud=new Walk.Cloud();pins=[null,null,null,null];calc=paint=0
  $('front').hidden=false;$('front').disabled=true
  $('again').hidden=$('finish').hidden=$('markers').hidden=$('radar').hidden=true
  $('coverage').replaceChildren();$('object').selectedIndex=0;$('target').style.color='white'
- setHint('Stand near the center. Face the screen wall straight on and tap Set front.')
+ setHint(anchored?'Stand at the modeled mic, facing forward.':'Stand near the center. Face the screen wall straight on and tap Set front.')
  }
  try{
  if(!navigator.xr)throw Error()
@@ -145,28 +151,36 @@ $('walkGo').onclick=async()=>{
  $('again').onclick=reset
  $('front').onclick=()=>{
  if(!head)return
- ref=head;startWorker();lastDepth=performance.now()
+ ref=head;survey=new Walk.Survey(ref,state.g.size,anchored?state.g.points[3]:null);if(!anchored)startWorker();lastDepth=performance.now()
  $('front').hidden=true;$('again').hidden=$('finish').hidden=$('markers').hidden=$('radar').hidden=false
  $('finish').disabled=$('pin').disabled=true
  $('coverage').replaceChildren(...titles.map((t,i)=>{
  const b=$el('button',t),canvas=$el('canvas')
  canvas.width=86;canvas.height=53;b.append(canvas)
- b.onclick=()=>{focus=focus===i?-1:i;advice=null;refresh(cloud.points(true,32000))}
+ b.onclick=()=>{focus=focus===i?-1:i;advice=null;refresh()}
  return b
  }))
- $('coach').hidden=false;refresh([])
+ $('coach').hidden=false;refresh()
  setHint('Move slowly to build depth. Cover all six surfaces.')
  }
  $('pin').onclick=()=>{
- if(!target||performance.now()-latest>400)return
+ if(performance.now()-latest>400)return
  const i=$('object').selectedIndex
+ if(i===4){
+ if(!wall)return
+ front=wall;stopWorker();startWorker();calc=0
+ $('object').options[4].textContent='Front wall marked ✓'
+ $('object').selectedIndex=0;focus=-1;advice=null;refresh();return
+ }
+ if(!target)return
  pins[i]=target;$('object').options[i].textContent=labels[i]+' ✓'
  $('object').selectedIndex=(i+1)%4
  }
  $('finish').onclick=()=>{
  if(!ref)return
- const result=Walk.fit(cloud.points(true,65000),ref)
- if(!result.ok){setHint('More coverage needed. Sweep across the remaining amber surfaces.');return}
+ const points=cloud.points(true,65000)
+ const result=anchored?Walk.anchored(points,ref,state.g):Walk.fit(points,ref,true,{front,previous:fit,prior:state.g.size})
+ if(!result.ok)return
  done=result;session.end()
  }
  space.addEventListener?.('reset',()=>{reset();setHint('Tracking origin changed. Set front again to restart.')})
@@ -178,34 +192,44 @@ $('walkGo').onclick=async()=>{
  const pose=f.getViewerPose(space),view=pose?.views[0]
  if(!view||pose.emulatedPosition){
  dots.clearRect(0,0,360,560)
- target=head=null;$('front').disabled=$('pin').disabled=true
+ wall=target=head=null;$('front').disabled=$('pin').disabled=true
  setHint('Waiting for tracking. Look at a lit, detailed surface.');return
  }
  if(!ref){
  head=Walk.facing(view);$('front').disabled=!head
- setHint(head?'Face the screen wall straight on and tap Set front.':'Hold the phone upright toward the screen wall.');return
+ setHint(head&&anchored?'Set front at the modeled mic. Face straight forward.':head?'Face the screen wall straight on and tap Set front.':'Hold the phone upright toward the screen wall.');return
  }
- if(advice)$('turn').textContent=advice.complete?(focus>=0?'Tap again for auto':'Ready to review'):Walk.guide(advice.target,view)
+ if(advice)$('turn').textContent=advice.complete?(focus>=0?'Tap again for auto':$('finish').disabled?'Move for depth':'Ready to review'):Walk.guide(advice.target,view)
  if(t-latest<125)return
  latest=t
  dots.clearRect(0,0,360,560)
  const depth=f.getDepthInformation(view)
- target=null
+ target=wall=null
+ survey.sample(view,depth)
+ const marking=$('object').selectedIndex===4
  if(depth){
  const d=depth.getDepthInMeters(.5,.5)
  if(d>.28&&d<9)target=Walk.point(view,.5,.5,d)
+ if(marking){
+ wall=Walk.wallPoint(view,depth)
+ if(wall&&Walk.rotate(ref.origin,ref.yaw)(wall)[1]>-.25)wall=null
+ }
  let pixels
  if(colors)try{pixels=colors(view)}catch{colors=null}
  try{if(cloud.sample(view,depth,pixels,dots)>25)lastDepth=t}finally{pixels?.fill(0)}
  }
- $('target').style.color=target?'#70ffce':'white';$('pin').disabled=!target
- if(t-paint>200){map(cloud.points(false,7500),ref,view,pins);paint=t
+ const aim=marking?wall:target
+ $('target').style.color=aim?'#70ffce':'white';$('pin').disabled=!aim
+ if($('finish').disabled&&cloud.size>=250&&cloud.snapshot(4000).length>=360)$('finish').disabled=false
+ if(t-paint>200){refresh();map(cloud.points(false,7500),ref,view,pins);paint=t
  const removed=cloud.pruned+cloud.merged+cloud.recycled
  $('count').textContent=cloud.size.toLocaleString()+' points'+(removed?' · '+removed.toLocaleString()+' freed':'')}
- if(t-calc>1400){estimate();calc=t}
- if(t-lastDepth>2500)setHint('No depth yet. Move sideways while looking at a textured surface in good light.')
- else if(fit?.ok)setHint(fit.size.join(' × ')+' m · Check slopes or tap a map to focus.')
- else if(fit)setHint('Amber needs more views. Tap a map to focus, again for auto.')
+ if(!anchored&&t-calc>1400){estimate();calc=t}
+ if(marking)setHint(wall?'Tap Mark to set the front wall here.':'Aim beside the screen on the same wall. Wait for a green crosshair.')
+ else if(t-lastDepth>2500)setHint('No depth. Move sideways while looking at a lit, textured edge.')
+ else if(anchored)setHint('Point cloud only · Teal depth · Blue view only')
+ else if(!front&&!fit?.sides[2]&&advice.maps[2][4]>=1)setHint('Blank screen? Choose Front wall beside screen below.')
+ else setHint((fit?.ok?fit.size.join(' × ')+' m · ':'')+'Teal depth · Blue view only · ✓ fitted · ~ retained')
  }catch(e){
  notice('Depth capture stopped. Try restarting AR in Chrome, or use the guided corner and slope scans.')
  session.end();return
@@ -264,9 +288,9 @@ function review(model,pins,want){
  x.oninput=()=>{cb(+x.value);check()}
  l.append(x);parent.append(l);columns.push(x);return x
  }
- $('summary').textContent=model.points.length.toLocaleString()+' repeated points · Drag to rotate. Gold lines show slopes. Check the dimensions in meters.'
+ $('summary').textContent=model.points.length.toLocaleString()+' repeated points · '+(model.anchored?'Aligned to the modeled mic. Check the cloud against the room outline. ':'')+(model.sides[2].marked?'Front wall marked. ':'')+(model.assumed.length?'Unresolved axes use existing dimensions. Verify '+model.assumed.map(i=>['width','depth','height'][i]).join(', ')+' before applying. ':'')+'Drag to rotate. Gold lines show slopes. Check the dimensions in meters.'
  for(const id of ['newSize','edges','newPoints','palette'])$(id).replaceChildren()
- size.forEach((n,i)=>field($('newSize'),['Width','Depth','Height'][i],n,v=>size[i]=v,1))
+ size.forEach((n,i)=>field($('newSize'),['Width','Depth','Height'][i]+(model.assumed.includes(i)?' ⚠':''),n,v=>size[i]=v,1))
  function palette(){
  $('palette').replaceChildren()
  for(const face of Room.planes(draft)){
@@ -330,6 +354,10 @@ function review(model,pins,want){
  $('reject').onclick=()=>modal.close()
  $('accept').onclick=()=>{
  check();if(!valid)return
+ if($('keepInterior').checked){
+ draft.grid=size.map(v=>Math.ceil(v*10))
+ draft.cells=Room.interior(draft,model.points)
+ }
  state.g=structuredClone(draft);state.colors=colors;state.materials=mats;state.custom=true
  selected=0;geometry();persist();modal.close();notice('Walkthrough applied. Verify speaker and mic positions before measuring.')
  }

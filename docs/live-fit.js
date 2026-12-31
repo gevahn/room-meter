@@ -1,10 +1,9 @@
 'use strict'
-importScripts('cloud.js?v=1.33.0')
-onmessage=({data:{coords,ref,focus,previous}})=>{
+importScripts('cloud.js?v=1.34.0')
+onmessage=({data:{coords,ref,front,previous}})=>{
  const points=[]
  for(let i=0;i<coords.length;i+=3)points.push([coords[i],coords[i+1],coords[i+2]])
- const fit=points.length>=250?Walk.fit(points,ref,false):null
- const advice=Walk.coverage(points,fit,ref,focus,previous)
+ const fit=points.length>=250?Walk.fit(points,ref,false,{front,previous}):null
  if(fit)delete fit.local
- postMessage({fit,advice,focus})
+ postMessage({fit})
 }

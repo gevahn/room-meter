@@ -82,11 +82,49 @@ test('stable plane interiors merge without swallowing the perimeter or colors',(
  assert.equal(c.points(true).filter(p=>p[2]>1).length,2)
  assert(c.points(true).every(p=>p[3]===0xabcdef))
 })
-test('coverage suggests a missing section and points toward it',()=>{
- const ref={origin:[0,0,0],yaw:0},fit={yaw:0,sides:[-2,2,-3,3,-1.4,1.6].map(value=>({value}))}
- const pts=[]
- for(let x=-1.95;x<2;x+=.15)for(let z=-1.35;z<1.6;z+=.15)if(x>-.67||z<.6)pts.push([x,-3,z])
- const a=Walk.coverage(pts,fit,ref,2)
- assert.equal(a.label,'Front wall · upper left')
- assert.equal(Walk.guide(a.target,{transform:{matrix:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}}),'↖ Up left')
+
+const ref={origin:[0,0,0],yaw:0}
+const view={transform:{matrix:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]},projectionMatrix:[1.5,0,0,0,0,2,0,0,0,0]}
+test('screen with no depth counts as viewed, independent of plane fit',()=>{
+ const survey=new Walk.Survey(ref,[4,6,3])
+ survey.sample(view,null)
+ const a=survey.advice(2)
+ assert.equal(a.maps[2][4],1)
+ assert.equal(a.returns[2][4],0)
+ survey.sample(view,{getDepthInMeters:()=>3})
+ assert.equal(survey.advice(2).returns[2][4],1)
+ survey.seen[18]=0
+ const next=survey.advice(2)
+ assert.equal(next.label,'Front wall · upper left')
+ assert.equal(Walk.guide(next.target,view),'↖ Up left')
+})
+test('mark uses a median patch, review flags unknown dimensions',()=>{
+ const front=Walk.wallPoint(view,{getDepthInMeters:(x,y)=>x===.5?0:3})
+ assert.deepEqual(front,[0,-3,0])
+ assert.equal(Walk.wallPoint(view,{getDepthInMeters:()=>0}),null)
+ const points=Array.from({length:1200},(_,i)=>[i%40/10-2,2,Math.floor(i/40)/10-1.5])
+ const model=Walk.fit(points,ref,true,{prior:[4,6,3],front})
+ assert.deepEqual(model.assumed,[0,2])
+ assert.deepEqual(model.size,[4,5,3])
+ assert(model.sides[2].marked)
+})
+test('dense furniture flags a path, isolated noise and walls do not',()=>{
+ const g=structuredClone(ac.defaults),ray=ac.paths(g,0)[0],pts=[]
+ const mid=g.points[3].map((x,k)=>(x+ray.point[k])/2)
+ assert.deepEqual(ac.interior(g,[mid,[0,1,1]]),[])
+ for(let x=-3;x<=3;x++)for(let z=-3;z<=3;z++)pts.push([mid[0]+x*.1,mid[1],mid[2]+z*.1])
+ g.cells=ac.interior(g,pts)
+ assert(ac.paths(g,0)[0].obstacle)
+ const channels=[ac.bands.map(()=>({e:Array(400).fill(.001),tail:0}))]
+ assert.equal(ac.solve(g,channels,5,[0])[0].reason,'Obstructed?')
+ assert.notEqual(ac.solve(g,channels,2,[0])[0].reason,'Obstructed?')
+})
+
+test('mic-anchored cloud needs no enclosure or depth from the screen',()=>{
+ const g=ac.defaults,ref={origin:[2,3,1],yaw:Math.PI/2}
+ const model=Walk.anchored([[3,3,1],[10,3,1]],ref,g)
+ assert.deepEqual(model.size,g.size)
+ assert.equal(model.points.length,1)
+ assert.deepEqual(model.points[0].slice(0,3),[2.12,2.95,1.03])
+ assert.deepEqual(model.local(ref.origin).slice(0,3),g.points[3])
 })

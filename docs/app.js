@@ -118,6 +118,9 @@ function draw(){
  Room.mesh(g).faces.forEach(({pts,id:i})=>poly(pts,i===selected?'#79ecd8':'#658289',i===selected?3:1.7,state.colors[i]+(i===selected?'65':'20')))
  for(let x=1;x<w;x++)poly([[x,0,0],[x,d,0]],'#72959865',1.3)
  for(let y=1;y<d;y++)poly([[0,y,0],[w,y,0]],'#72959865',1.3)
+ const cloud=Room.scatter(g)
+ ctx.fillStyle='#98cdfa96'
+ for(const p of cloud){const [x,y]=project(p);ctx.fillRect(x-2,y-2,4,4)}
  const lineH=(h-(g.slopes?.[2]?.[1]||0))*.64
  const inset=i=>Math.max(.23*w,g.slopes?.[i]?.[0]||0)
  if(inset(0)+inset(1)<w)poly([[inset(0),0,lineH],[w-inset(1),0,lineH]],'#e7f3f3',7)
@@ -129,9 +132,11 @@ function draw(){
  ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fillStyle=c;ctx.fill();ctx.strokeStyle='#102c33';ctx.lineWidth=4;ctx.stroke()
  ctx.fillStyle='#102c33';ctx.font='bold 23px system-ui';ctx.textAlign='center';ctx.fillText(label,x,y+8)
  }
+ if(ray.obstacle)spot(ray.obstacle,'#ff8766',15,'!')
  if(ray.valid)spot(ray.point,'#ffd087',13,'')
  g.points.forEach((p,i)=>{poly([p,[p[0],p[1],0]],'#a3bfc1',2);spot(p,i===3?'#ffffff':src===i?'#72ebcd':'#a5c4c8',22,labels[i][0])})
  $('path').innerHTML=!ray.valid?'<b>'+ray.name+'</b><p>No first reflection for this speaker and mic. The predicted point falls beyond this surface.</p>':'<b>'+ray.name+' · +'+ray.delay.toFixed(2)+' ms</b> &nbsp; '+materials[state.materials[selected]]+'<p>Reflection point in meters · '+ray.point.map(n=>n.toFixed(2)).join(' / ')+' from left, front and floor</p>'
+ if(cloud.length)$('path').append(document.createTextNode(cloud.length.toLocaleString()+' interior cells in blue. '+(ray.obstacle?'Possible obstruction on the gold path. Excluded from fits at 2 kHz and up.':'Depth gaps can hide obstacles.')))
 }
 $('roomTape').onclick=i=>TapeUI.open(state.g,next=>{
  state.g=next;state.custom=true;geometry();persist()

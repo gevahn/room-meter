@@ -34,6 +34,7 @@ function compare(){
  if(B&&A.cal!==B.cal)messages.push('Different microphone calibration. Treat level changes with caution.')
  if(B&&A.device!==B.device)messages.push('Input device changed between takes.')
  if(band<2)messages.push('Low-frequency localization is especially uncertain. Check the measured bands.')
+ if(A.g.cells?.length||B?.g.cells?.length)messages.push('At 2 kHz and above, fits skip speaker paths near scanned objects. Obstructed? means a possible obstruction, not measured attenuation.')
  $('caution').textContent=messages.join(' ')
  all('#bands button').forEach((b,i)=>b.classList.toggle('on',i===band))
  const scope=$('scope').selectedIndex,sel=scope?[scope-1]:[0,1,2]
@@ -56,6 +57,7 @@ function compare(){
  $('response').innerHTML='<table><tr><th>Band</th><th>Response</th>'+(B?'<th>Δ</th>':'')+'<th>Late</th>'+(B?'<th>Δ</th>':'')+'</tr>'+bands.map((f,i)=>'<tr class="'+(band===i?'chosen':'')+'"><td>'+hz(f)+'</td>'+['level','late'].map(k=>'<td>'+avg(A,i,k).toFixed(1)+'</td>'+(B?'<td>'+delta(avg(B,i,k)-avg(A,i,k))+'</td>':'')).join('')+'</tr>').join('')+'</table>'
  const s=$('ear').selectedIndex,p=paths(A.g,s).find(q=>q.id===current)
  $('arrival').textContent=!p.valid?p.name+' · No first reflection reaches the mic from this speaker.':p.name+' · expected '+p.delay.toFixed(2)+' ms after direct sound. Point '+p.point.map(n=>n.toFixed(2)).join(' / ')+' m from left, front, floor.'+(p.delay>50?' Outside plot.':'')
+ if(p.obstacle)$('arrival').textContent+=' Possible obstruction in the scan.'
  $('legend').innerHTML='● Baseline '+(B?'<span class="second">　● Second take</span>':'')+'　┊ Expected arrival'
  const c=$('plot').getContext('2d'),x=t=>85+t*13.7,y=d=>50-Math.min(0,Math.max(-50,d))*7
  c.clearRect(0,0,800,480);c.font='23px system-ui';c.fillStyle='#bbd5d3';c.textAlign='right'

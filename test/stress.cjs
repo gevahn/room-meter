@@ -1,5 +1,5 @@
 'use strict'
-const {Cloud,fit,coverage,limit}=require('../docs/cloud')
+const {Cloud,fit,Survey,limit}=require('../docs/cloud')
 const assert=require('node:assert/strict')
 const c=new Cloud(),ref={origin:[0,0,0],yaw:0},costs=[]
 const begin=performance.now()
@@ -20,7 +20,8 @@ assert(c.recycled>0)
 for(let i=0;i<c.size;i++)assert.equal(c.find(c.keys[i]),i)
 const after=performance.now()
 const sample=c.points(true,32000)
-coverage(sample,fit(sample,ref,false),ref)
+fit(sample,ref,false)
+new Survey(ref,[5,6,3]).advice()
 const end=performance.now()
 console.log({cells:c.size,bufferBytes:c.bytes,observations:720000,recycled:c.recycled,loopMs:Math.round(after-begin),p95BatchMs:costs.sort((a,b)=>a-b)[684].toFixed(2),liveFitMs:(end-after).toFixed(2)})
 // Observe floor, ceiling and three walls first, then add the rear wall late.
