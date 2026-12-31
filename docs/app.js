@@ -66,9 +66,13 @@ function editNumber(parent,value,label,change,max=25,min=.05){
 function resize(size){
  const g=state.g
  const points=g.points.map(p=>p.map((x,i)=>Math.min(size[i]-.05,Math.max(.05,x*size[i]/g.size[i]))))
- const error=Room.checkSlopes({...g,size,points})
+ const slopes=Room.offsets(g).map((s,i)=>s&&s.map((v,k)=>{
+ const axis=k?2:i>>1
+ return Math.round(v*size[axis]/g.size[axis]*100)/100
+ }))
+ const error=Room.checkSlopes({...g,size,points,slopes})
  if(error)throw Error(error)
- g.points=points;g.size=size
+ g.points=points;g.size=size;g.slopes=slopes
 }
 function geometry(){
  const g=state.g

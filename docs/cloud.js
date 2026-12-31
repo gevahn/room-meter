@@ -280,32 +280,55 @@ function slope(points,size,i){
  return best?[best.run,best.drop]:null
 }
 function fit(points,ref,full=true,{front,previous,prior}={}){
- const locked=previous?.sides.slice(0,4).filter(a=>a?.streak>=2).length>=2
- const yaw=locked?previous.yaw:orientation(points,ref),r=rotate(ref.origin,yaw)
- const aligned=points.map(r)
+ const locked=!full&&previous?.sides.slice(0,4).filter(a=>a?.streak>=2).length>=2
+ // Interior objects can be sampled much more densely than compacted walls.
+ // Give each 10 cm cube one vote, keeping original points for the cloud.
+ const occupied=new Map()
+ for(const p of points){
+ const key=Math.round(p[0]*10)*1048576+Math.round(p[1]*10)*1024+Math.round(p[2]*10)
+ if(!occupied.has(key))occupied.set(key,p)
+ }
+ const votes=Array.from(occupied.values())
+ const yaw=locked?previous.yaw:orientation(votes,ref),r=rotate(ref.origin,yaw)
+ const aligned=votes.map(r)
  const sides=Array.from({length:6},(_,i)=>boundary(aligned,i>>1,i%2))
  for(let i=0;i<6;i++){
  const old=previous?.sides[i],side=sides[i]
  if(!old||Math.abs(previous.yaw-yaw)>.035)continue
- if(!side&&old.streak>=2)sides[i]={...old,held:true}
+ if(!full&&!side&&old.streak>=2)sides[i]={...old,held:true}
  else if(side&&Math.abs(old.value-side.value)<.10)side.streak=(old.streak||1)+1
  }
  if(front)sides[2]={value:r(front)[1],marked:true}
  // Only review can fill gaps. Preserve the measured end of an axis
  // when possible, and flag every axis that uses an existing dimension.
- const assumed=[]
+ const assumed=[],extentAxes=[]
+ // Check the whole scan before clipping it to fitted walls. A strong
+ // interior peak must not discard a substantial outer part of the room.
+ if(full&&prior&&aligned.length>=120&&[0,1,2].every(k=>aligned.some(p=>p[k]<-.16)&&aligned.some(p=>p[k]>.16)))for(let k=0;k<3;k++){
+ const values=aligned.map(p=>p[k]).sort((a,b)=>a-b)
+ const trim=Math.floor(values.length*.02)
+ const low=values[trim],high=values[values.length-1-trim]
+ if(low>=-.16||high<=.16||high-low>25||high-low<.45)continue
+ for(const i of [2*k,2*k+1]){
+ const edge=i%2?high:low,side=sides[i]
+ if(side?.marked)continue
+ if(side&&(i%2?edge-side.value:side.value-edge)<.20)continue
+ sides[i]={value:edge,estimated:true}
+ if(!extentAxes.includes(k))extentAxes.push(k)
+ }
+ }
  if(prior)for(let k=0;k<3;k++){
  const lo=sides[2*k]?.value,hi=sides[2*k+1]?.value
- if(hi-lo>=1&&hi-lo<=25)continue
+ if(hi-lo>=.45&&hi-lo<=25)continue
  assumed.push(k)
  const span=prior[k],start=lo<0&&lo>-span?lo:hi>0&&hi<span?hi-span:-span/2
  sides[2*k]={value:start,assumed:true}
  sides[2*k+1]={value:start+span,assumed:true}
  }
  const size=[0,1,2].map(k=>sides[2*k]&&sides[2*k+1]?round(sides[2*k+1].value-sides[2*k].value):0)
- const ok=size.every(x=>x>=1&&x<=25)
+ const ok=size.every(x=>x>=(prior&&full ? .45:1)&&x<=25)
  const local=p=>r(p).map((x,k)=>k===3?x:x-(sides[k*2]?.value??0))
- const result={sides,size,yaw,local,ok,assumed}
+ const result={sides,size,yaw,local,ok,assumed,extentAxes}
  if(!ok||!full)return result
  result.points=points.map(local).filter(p=>size.every((v,i)=>p[i]>=-.12&&p[i]<=v+.12))
  result.slopes=[0,1,2,3].map(i=>slope(result.points,size,i))

@@ -76,7 +76,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.34.0')
+ worker=new Worker('live-fit.js?v=1.34.1')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
@@ -250,6 +250,28 @@ function review(model,pins,want){
  const colors=state.colors.slice(),mats=state.materials.slice(),drawn=new Set()
  const points=prior.points.map((p,i)=>(pins[i]?model.local(pins[i]).slice(0,3):p.map((x,k)=>x*size[k]/prior.size[k])).map(x=>Math.round(x*100)/100))
  const draft={size,slopes,points}
+ // Keep source coordinates immutable across partial numeric input, repeat
+ // edits and tape calibration. Render and save the same transformed points.
+ const original=model.points.map(p=>p.slice(0,3))
+ const scaledFields=[]
+ function register(field,values,index,axis){
+ const entry={field,values,index,axis,ratio:values[index]/size[axis]}
+ scaledFields.push(entry)
+ field.addEventListener('input',()=>{if(field.validity.valid&&field.value)entry.ratio=values[index]/size[axis]})
+ }
+ function rescale(next){
+ const factors=next.map((v,k)=>v/model.size[k])
+ size.splice(0,3,...next)
+ model.points.forEach((p,i)=>{
+ for(let k=0;k<3;k++)p[k]=original[i][k]*factors[k]
+ })
+ for(const {field,values,index,axis,ratio} of scaledFields){
+ if(field.disabled)continue
+ values[index]=Math.round(ratio*size[axis]*100)/100
+ field.value=values[index]
+ }
+ $('cloudScale').textContent='Cloud scale · '+factors.map((x,i)=>['W','D','H'][i]+' ×'+x.toFixed(3)).join('  ')+'. Dimensions scale points, slopes and markers. The preview auto-fits.'
+ }
  let rotation=-.61,lastX,drag,columns=[],valid=false
  const c=$('model').getContext('2d')
  const subset=model.points.filter((_,i)=>i%Math.max(1,Math.floor(model.points.length/16000))===0)
@@ -279,7 +301,7 @@ function review(model,pins,want){
  }
  function check(){
  const problem=columns.some(x=>!x.disabled&&(!x.value||!x.validity.valid))?'Check the highlighted measurements.':Room.checkSlopes(draft)||(!validGeometry(draft)?'Keep speakers and the mic inside the walls and below the ceiling. Check any marked positions.':'')
- valid=!problem;$('walkError').textContent=problem;$('accept').disabled=!valid;$('scanTape').disabled=!valid
+ valid=!problem;$('walkError').textContent=problem;$('accept').disabled=!valid;$('scanTape').disabled=columns.some((x,i)=>!x.disabled&&(!x.value||(i<3?+x.value!==size[i]:!x.validity.valid)))||!!Room.checkSlopes(draft)
  if(size.every(x=>x>0&&x<=25))render()
  }
  function field(parent,label,v,cb,min=.01){
@@ -288,9 +310,11 @@ function review(model,pins,want){
  x.oninput=()=>{cb(+x.value);check()}
  l.append(x);parent.append(l);columns.push(x);return x
  }
- $('summary').textContent=model.points.length.toLocaleString()+' repeated points · '+(model.anchored?'Aligned to the modeled mic. Check the cloud against the room outline. ':'')+(model.sides[2].marked?'Front wall marked. ':'')+(model.assumed.length?'Unresolved axes use existing dimensions. Verify '+model.assumed.map(i=>['width','depth','height'][i]).join(', ')+' before applying. ':'')+'Drag to rotate. Gold lines show slopes. Check the dimensions in meters.'
+ $('summary').textContent=model.points.length.toLocaleString()+' repeated points · '+(model.anchored?'Aligned to the modeled mic. Check the cloud against the room outline. ':'')+(model.sides[2].marked?'Front wall marked. ':'')+(model.extentAxes?.length?'Estimated from scan extent · '+model.extentAxes.map(i=>['width','depth','height'][i]).join(', ')+'. ':'')+(model.assumed.length?'Unresolved axes use existing dimensions. Verify '+model.assumed.map(i=>['width','depth','height'][i]).join(', ')+' before applying. ':'')+(size.some((x,i)=>x<prior.size[i]*.55)?'Unusually small scan. Verify all three dimensions before applying. ':'')+'Drag to rotate. Gold lines show slopes. Check the dimensions in meters.'
  for(const id of ['newSize','edges','newPoints','palette'])$(id).replaceChildren()
- size.forEach((n,i)=>field($('newSize'),['Width','Depth','Height'][i]+(model.assumed.includes(i)?' ⚠':''),n,v=>size[i]=v,1))
+ size.forEach((n,i)=>field($('newSize'),['Width','Depth','Height'][i]+(model.assumed.includes(i)||model.extentAxes?.includes(i)?' ⚠':''),n,v=>{
+ if(v>=1&&v<=25)rescale(size.map((x,k)=>k===i?v:x))
+ },1))
  function palette(){
  $('palette').replaceChildren()
  for(const face of Room.planes(draft)){
@@ -329,24 +353,20 @@ function review(model,pins,want){
  l.append(box,titles[i]+(model.slopes[i]?' · fit':slopes[i]?' · kept':''));row.append(l)
  const values=slopes[i]||[.6,.45]
  const fields=values.map((x,k)=>field(row,k?'Drop':'Run',x,v=>values[k]=v))
- fields.forEach(x=>x.disabled=!box.checked)
+ fields.forEach((x,k)=>{x.disabled=!box.checked;register(x,values,k,k?2:i>>1)})
  box.onchange=()=>{slopes[i]=box.checked?values:null;fields.forEach(x=>x.disabled=!box.checked);palette();check()}
  $('edges').append(row)
  }
  $('pinInfo').textContent='From left wall, front wall and floor in meters. Marked positions are labeled ✓. Other positions were scaled from the previous room.'
  points.forEach((p,i)=>{
  const row=$el('div');row.className='coords';row.append($el('b',labels[i]+(pins[i]?' ✓':'')))
- p.forEach((n,j)=>{const x=field(row,'',n,v=>p[j]=v);x.setAttribute('aria-label',labels[i]+' '+['left','front','height'][j])})
+ p.forEach((n,j)=>{const x=field(row,'',n,v=>p[j]=v);register(x,p,j,j);x.setAttribute('aria-label',labels[i]+' '+['left','front','height'][j])})
  $('newPoints').append(row)
  })
- $('scanTape').onclick=i=>TapeUI.open(draft,(next,scale)=>{
- // Preserve the arrays held by the form controls while scaling the live cloud.
- size.splice(0,3,...next.size)
- points.forEach((p,k)=>p.splice(0,3,...next.points[k]))
- slopes.forEach((s,k)=>{if(s)s.splice(0,2,...next.slopes[k])})
- for(const p of model.points)for(let j=0;j<3;j++)p[j]*=scale[j]
- const fields=[...size,...slopes.flatMap(s=>s||[null,null]),...points.flat()]
- columns.forEach((x,k)=>{if(fields[k]!=null)x.value=fields[k]})
+ rescale(size.slice())
+ $('scanTape').onclick=i=>TapeUI.open(draft,next=>{
+ rescale(next.size)
+ size.forEach((v,k)=>columns[k].value=v)
  check()
  },i)
  $('model').onpointerdown=e=>{drag=e.pointerId;lastX=e.clientX;$('model').setPointerCapture(drag)}

@@ -128,3 +128,18 @@ test('mic-anchored cloud needs no enclosure or depth from the screen',()=>{
  assert.deepEqual(model.points[0].slice(0,3),[2.12,2.95,1.03])
  assert.deepEqual(model.local(ref.origin).slice(0,3),g.points[3])
 })
+
+test('review rechecks yaw and ignores densely sampled seats inside sparse walls',()=>{
+ const points=[]
+ for(let axis=0;axis<3;axis++)for(let sign of [-1,1]){
+ const h=[2.4,3,1.35],u=(axis+1)%3,v=(axis+2)%3
+ for(let a=-h[u];a<h[u];a+=.16)for(let b=-h[v];b<h[v];b+=.16){
+ const p=[];p[axis]=sign*h[axis];p[u]=a;p[v]=b;points.push(p)
+ }
+ }
+ for(let i=0;i<30000;i++)points.push([.55,(i%200)*.01-1,Math.floor(i/200)*.01-1])
+ const previous={yaw:.37,sides:Array(6).fill({value:.5,streak:5})}
+ const result=Walk.fit(points,ref,true,{previous,prior:[5,5,3]})
+ assert.deepEqual(result.size,[4.8,6,2.7])
+ assert(result.points.some(p=>p[0]>4.7))
+})
