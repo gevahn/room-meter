@@ -1,0 +1,154 @@
+'use strict'
+const $=id=>document.getElementById(id),all=q=>Array.from(document.querySelectorAll(q))
+const {bands,names,paths,solve,defaults}=Room,labels=['Left','Center','Right','Mic']
+const materials=['Unknown','Painted wall','Wood','Glass','Curtain','Carpet','Concrete','Acoustic panel','Tile','Fabric','Drywall']
+const blank=()=>({g:structuredClone(defaults),colors:['#9bb3b6','#9bb3b6','#81989d','#8d9f9c','#c3ac90','#dee8e5'],materials:[0,0,0,0,0,0],takes:[],cal:[],calName:'',custom:false})
+let state=JSON.parse(localStorage.getItem('room-v1')||'null')||blank(),samples=null,selected=0,band=3,angle=-.58,busy=false
+const notice=t=>{$('notice').textContent=t;$('notice').hidden=!t}
+function persist(){try{localStorage.setItem('room-v1',JSON.stringify(state))}catch{notice('Device storage full. Export this project before closing.')}}
+function tab(id){
+ if(busy)return notice('Finish or cancel the current capture first.')
+ if(id!=='measure')release()
+ all('section').forEach(s=>s.hidden=s.id!==id)
+ all('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===id))
+ if(id==='results')compare()
+ window.scrollTo(0,0)
+}
+all('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab))
+function options(el,items){el.replaceChildren(...items.map((t,i)=>new Option(t,i)))}
+function editNumber(parent,value,label,change,max=25,min=.05){
+ const x=document.createElement('input');x.type='number';x.step='.01';x.min=min;x.max=max;x.value=+value.toFixed(2)
+ x.setAttribute('aria-label',label)
+ x.onchange=()=>{
+ if(!x.value||!Number.isFinite(+x.value)||+x.value<min||+x.value>max){notice(label+' must be between '+min+' and '+max+' m.');x.value=value;return}
+ notice('');change(+x.value);state.custom=true;persist();geometry()
+ }
+ parent.append(x)
+}
+function resize(size){
+ const g=state.g
+ g.points=g.points.map(p=>p.map((x,i)=>Math.min(size[i]-.05,Math.max(.05,x*size[i]/g.size[i]))))
+ g.size=size
+}
+function geometry(){
+ const g=state.g
+ $('dimtip').textContent=state.custom?'Dimensions in meters. Resizing scales the positions below. Check them before recording.':'Example room. Replace dimensions or scan three floor corners in Android Chrome. Check height manually.'
+ $('volume').textContent=g.size.reduce((a,b)=>a*b).toFixed(1)+' m³'
+ $('sizes').replaceChildren()
+ g.size.forEach((v,i)=>{
+ const l=document.createElement('label');l.textContent=['Width','Depth','Height'][i]
+ editNumber(l,v,l.textContent,n=>resize(g.size.map((x,k)=>k===i?n:x)),25,1);$('sizes').append(l)
+ })
+ $('positions').innerHTML='<div class="coords"><b></b><span>Left</span><span>Front</span><span>Height</span></div>'
+ g.points.forEach((p,i)=>{
+ const div=document.createElement('div');div.className='coords';div.innerHTML='<b>'+labels[i]+'</b>'
+ p.forEach((v,j)=>editNumber(div,v,labels[i]+' '+['X','Y','Z'][j],n=>p[j]=n,+((g.size[j]-.05).toFixed(2))))
+ $('positions').append(div)
+ })
+ surfaces();draw()
+}
+function surfaces(){
+ $('surfaces').replaceChildren()
+ names.forEach((name,i)=>{
+ const div=document.createElement('div');div.className='surface'
+ const button=document.createElement('button');button.textContent=name;button.className=selected===i?'chosen':''
+ button.onclick=()=>{selected=i;surfaces();draw()}
+ const color=document.createElement('input');color.type='color';color.value=state.colors[i];color.setAttribute('aria-label',name+' color')
+ color.oninput=()=>{state.colors[i]=color.value;persist();draw()}
+ const mat=document.createElement('select');options(mat,materials);mat.value=state.materials[i];mat.setAttribute('aria-label',name+' material')
+ mat.onchange=()=>{state.materials[i]=+mat.value;persist();draw()}
+ div.append(button,color,mat);$('surfaces').append(div)
+ })
+ $('photoTip').textContent='Tap a color for '+names[selected]+'. Choose the material or reuse an existing color match.'
+}
+function draw(){
+ const g=state.g,[w,d,h]=g.size,src=$('source').selectedIndex,ray=paths(g,src)[selected],ctx=$('view').getContext('2d')
+ const cos=Math.cos(angle),sin=Math.sin(angle),span=Math.abs(cos)*w+Math.abs(sin)*d
+ const scale=Math.min(860/span,490/((Math.abs(sin)*w+Math.abs(cos)*d)*.49+h*.87))
+ function project([x,y,z]){x-=w/2;y-=d/2;return [495+scale*(x*cos-y*sin),310+scale*((x*sin+y*cos)*.49-(z-h/2)*.87)]}
+ function poly(pts,color,weight,fill){
+ ctx.beginPath();pts.forEach(p=>ctx.lineTo(...project(p)))
+ if(fill){ctx.closePath();ctx.fillStyle=fill;ctx.fill()}
+ ctx.strokeStyle=color;ctx.lineWidth=weight;ctx.stroke()
+ }
+ ctx.clearRect(0,0,990,620)
+ const fl=[0,0,0],fr=[w,0,0],bl=[0,d,0],br=[w,d,0],top=p=>[p[0],p[1],h]
+ const walls=[[fl,bl],[fr,br],[fl,fr],[bl,br]].map(([a,b])=>[a,b,top(b),top(a)])
+ walls.push([fl,fr,br,bl],[fl,fr,br,bl].map(top))
+ walls.forEach((pts,i)=>poly(pts,i===selected?'#79ecd8':'#658289',i===selected?3:1.7,state.colors[i]+(i===selected?'65':'20')))
+ for(let x=1;x<w;x++)poly([[x,0,0],[x,d,0]],'#72959865',1.3)
+ for(let y=1;y<d;y++)poly([[0,y,0],[w,y,0]],'#72959865',1.3)
+ poly([[.23*w,0,h*.77],[.77*w,0,h*.77]],'#e7f3f3',7)
+ const m=g.points[3],s=g.points[src]
+ ctx.setLineDash([8,7]);poly([s,m],'#ccddd9',2);ctx.setLineDash([])
+ poly([s,ray.point,m],'#ffd087',5)
+ function spot(p,c,r,label){
+ const [x,y]=project(p)
+ ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fillStyle=c;ctx.fill();ctx.strokeStyle='#102c33';ctx.lineWidth=4;ctx.stroke()
+ ctx.fillStyle='#102c33';ctx.font='bold 23px system-ui';ctx.textAlign='center';ctx.fillText(label,x,y+8)
+ }
+ spot(ray.point,'#ffd087',13,'')
+ g.points.forEach((p,i)=>{poly([p,[p[0],p[1],0]],'#a3bfc1',2);spot(p,i===3?'#ffffff':src===i?'#72ebcd':'#a5c4c8',22,labels[i][0])})
+ $('path').innerHTML='<b>'+names[selected]+' · +'+ray.delay.toFixed(2)+' ms</b> &nbsp; '+materials[state.materials[selected]]+'<p>Reflection point in meters · '+ray.point.map(n=>n.toFixed(2)).join(' / ')+' from left, front and floor</p>'
+}
+let lastX
+$('view').onpointerdown=e=>{lastX=e.clientX;$('view').setPointerCapture(e.pointerId)}
+$('view').onpointermove=e=>{if($('view').hasPointerCapture(e.pointerId)){angle+=(e.clientX-lastX)*.01;lastX=e.clientX;draw()}}
+$('reset').onclick=()=>{angle=-.58;draw()}
+$('source').onchange=draw
+$('discard').onclick=()=>{$('swatch').width=0;$('sample').hidden=true;$('photo').value=''}
+$('photo').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return
+ try{const bmp=await createImageBitmap(file),c=$('swatch')
+ c.width=640;c.height=Math.round(640*bmp.height/bmp.width)
+ c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);bmp.close();$('sample').hidden=false
+ }catch{notice('Could not open this photo. Try a JPEG.')}
+}
+$('swatch').onclick=e=>{
+ const c=$('swatch'),r=c.getBoundingClientRect(),p=c.getContext('2d').getImageData((e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height,1,1).data
+ const i=state.colors.findIndex((hex,i)=>i!==selected&&state.materials[i]&&Math.hypot(...[0,1,2].map(k=>parseInt(hex.slice(1+k*2,3+k*2),16)-p[k]))<32)
+ state.colors[selected]='#'+Array.from(p.slice(0,3),n=>n.toString(16).padStart(2,'0')).join('')
+ if(i>=0&&confirm('Reuse '+materials[state.materials[i]]+' from '+names[i]+'?'))state.materials[selected]=state.materials[i]
+ $('discard').click();surfaces();draw();persist()
+}
+$('save').onclick=()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}))
+ a.download='RoomMeter-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+function validGeometry(g){return g.size.length===3&&g.size.every(n=>Number.isFinite(n)&&n>=1&&n<=25)&&g.points.length===4&&g.points.every(p=>p.length===3&&p.every((n,j)=>Number.isFinite(n)&&n>0&&n<g.size[j]))}
+$('open').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return
+ try{
+ const s=JSON.parse(await f.text())
+ if(!validGeometry(s.g)||s.colors.length!==6||!s.colors.every(c=>/^#[a-f0-9]{6}$/i.test(c))||s.materials.length!==6||!s.materials.every(n=>Number.isInteger(n)&&materials[n])||!Array.isArray(s.cal)||typeof s.calName!=='string'||!s.takes.every(t=>validGeometry(t.g)&&typeof t.name==='string'&&t.channels.length===3&&t.channels.every(c=>c.length===7&&c.every(b=>b.e.length===400&&b.e.every(Number.isFinite)&&Number.isFinite(b.level)&&Number.isFinite(b.late)&&Number.isFinite(b.tail)))&&Array.isArray(t.snr)&&Number.isFinite(t.ppm)))throw Error()
+ if(confirm('Replace this local project with the selected project?')){state=s;persist();location.reload()}
+ }catch{notice('Invalid RoomMeter project.')}
+ e.target.value=''
+}
+function saveTake(t){
+ state.takes.push({...t,g:structuredClone(state.g),materials:state.materials.slice(),cal:JSON.stringify(state.cal),name:$('take').value.trim()||'Take '+(state.takes.length+1)})
+ $('take').value='';samples=null;$('demo').textContent='Explore demo';persist();list();tab('results')
+}
+function list(){
+ $('takes').replaceChildren()
+ if(!state.takes.length)$('takes').textContent='No recordings saved yet.'
+ state.takes.forEach((t,i)=>{
+ const d=document.createElement('div'),b=document.createElement('button'),x=document.createElement('span')
+ d.className='line';x.textContent=t.name;b.textContent='Remove'
+ b.onclick=()=>{if(confirm('Remove this take?')){state.takes.splice(i,1);persist();list()}}
+ d.append(x,b);$('takes').append(d)
+ })
+ const names=(samples||state.takes).map(t=>t.name)
+ options($('before'),names);options($('after'),['No comparison',...names])
+ $('after').selectedIndex=names.length>1?names.length:0
+ $('take').placeholder=state.takes.length?'After treatment':'Before treatment'
+}
+$('demo').onclick=async()=>{
+ if(busy)return
+ if(samples)samples=null
+ else try{samples=await Promise.all(['before','after'].map(async (key,i)=>({...await (await fetch(key+'.json')).json(),name:i?'Demo · Left panel':'Demo · Bare',g:defaults})))}
+ catch{return notice('Demo did not load. Reload the page and try again.')}
+ $('demo').textContent=samples?'Exit demo':'Explore demo';list();tab('results')
+}
+
+

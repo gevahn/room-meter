@@ -1,0 +1,27 @@
+# RoomMeter
+
+[Open the analyzer](https://darkcorners.dev/room-meter/) · [Download the 24-second LCR sweep](https://darkcorners.dev/room-meter/RoomMeter-LCR.mkv)
+
+Measure changes from room treatments using Android Chrome, a measurement microphone and a separate 5.1-capable player. This tool estimates first reflections and compares takes. It does not generate EQ, speaker distances or correction filters.
+
+## First take
+
+1. Open the site in Chrome. Try **Explore demo** to compare two simulated rooms with only one wall changed. Exit demo before setting up.
+2. Enter dimensions in meters or use **Scan corners in AR** on a supported phone. The guided WebXR scan uses three floor points and manual height to build a rectangular model. Check scale with a tape measure. Set all source and mic coordinates. For materials, choose a surface, sample a color from a still photo and label it manually. Similar colors can reuse that label. Color alone cannot determine absorption.
+3. Plug in the Dayton iMM-6C. Load its individual calibration text (frequency in Hz, measured mic response in dB). The app subtracts the interpolated response, ignores sensitivity headers, and reports relative levels. Check the input device. Android may hide USB identification or processing details.
+4. Play the downloaded file via Kodi to a receiver in multichannel mode. It contains four **bright white flashes**. Start low, avoid upmixing and keep room processing, playback volume, speaker delay and bass management fixed across takes. The file has 48 kHz lossless 5.1 audio. Surround and LFE channels are silent. Chirps and flashes start at 3, 9, 15, 21 s. Front L, C, R sweeps start at 4, 10, 16 s and run four seconds each.
+5. Enable the mic, then start recording on the phone **before** starting the file. Keep the phone still and the tab visible. Finish after playback. If using the optional camera, center the screen in its view. A repeat baseline is the best noise check before moving a panel. Give each take a distinct name.
+6. Compare each octave and inspect the predicted arrival on each speaker trace. Geometry is saved per take. Only compare identical coordinates. Use local project export before clearing browser data.
+
+## Method and limits
+
+A worker cross-correlates the four reference chirps to estimate relative clock rate, resamples and performs regularized FFT deconvolution. It aligns each speaker to the largest nearby broadband peak. A strong reflection, automatic gain, resampling, missing channels or receiver processing can bias this. Camera timing uses a transient 16 × 12 brightness sample and frame timestamps. The offset includes sound propagation, display, microphone and camera pipeline latencies. Frame rate limits precision.
+
+The energy plot integrates 0.125 ms bins relative to the windowed direct energy. Smooth octave-scale filters cover 125 Hz through 8 kHz. Mirrored speaker positions predict arrival times at 343 m/s. The solver excludes unresolved paths and fits nonnegative coefficients for six surfaces with modest ridge regularization. It shares a coefficient across selected speakers, scaled by inverse squared path length relative to direct sound. Model fit is the fraction of squared energy-bin values explained in the fitted windows. It is not statistical confidence. Differences below your measured repeatability are inconclusive. The estimated levels include directivity and scattering effects. They are not absorption coefficients. Furniture, curved rooms, modes, overlapping paths and multiple bounces are outside this model.
+
+The web app stores settings, calibration and summary traces locally. No server receives project content. Microphone audio is discarded after processing. Camera frames are never saved by the app. The system camera app may keep a still when using the optional photo picker.
+
+## Development
+
+Serve docs over HTTPS or localhost. No runtime packages or build step are required. Run node --test test/check.cjs with FFMPEG set to the FFmpeg executable to include the exact audio and video checks. Rebuilding the included test video with node make-sweep.cjs requires FFmpeg and @napi-rs/canvas. The two JSON examples are generated from test/sim.cjs with docs/dsp.js.
+

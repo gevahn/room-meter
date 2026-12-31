@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102c33"><title>RoomMeter v1.27.0</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><div class="wrap top"><strong><svg width="34" height="34" viewBox="0 0 40 40" fill="none" stroke="#54e0c4" stroke-width="2.2"><path d="M20 2 37 11V29L20 38 3 29V11Z M20 9 31 15V25L20 31 9 25V15Z M20 16 25 18V22L20 24 15 22V18Z"/></svg> RoomMeter <small>1.27.0</small></strong><button id="demo">Explore demo</button>
+<nav><button data-tab="room" class="on">Room</button><button data-tab="measure">Measure</button><button data-tab="results">Compare</button></nav></div></header>
+<main class="wrap">
+<div id="notice" role="status" hidden></div>
+<section id="room">
+<div class="heading"><div><small>01 / GEOMETRY</small><h1>Listening room</h1></div><button id="scan" class="primary">Scan corners in AR</button></div>
+<div class="columns"><div>
+<article class="stage"><div class="line"><h2>First reflections</h2><select id="source" aria-label="Speaker"><option>Left</option><option>Center</option><option>Right</option></select></div>
+<canvas id="view" width="990" height="620" aria-label="Rotatable 3D room and first reflection path"></canvas>
+<div class="line"><span>Drag to rotate</span><button id="reset">Reset view</button></div><div id="path"></div></article>
+<article><h2>Surface materials</h2><p>Select a surface to see where its first reflection lands. Match a color from a photo to a material you identify. Labels don’t bias the acoustic fit.</p><div id="surfaces"></div>
+<label class="file">Sample a room photo<input id="photo" type="file" accept="image/*" capture="environment"></label>
+<div id="sample" hidden><p id="photoTip"></p><canvas id="swatch"></canvas><button id="discard">Discard photo</button></div></article>
+</div><div>
+<article><div class="line"><h2>Dimensions</h2><b id="volume"></b></div><p id="dimtip">Example dimensions. Replace with your own or scan the floor corners in Chrome on an ARCore phone.</p>
+<div id="sizes" class="three"></div><details><summary>How to scan</summary><p>Face the screen. Start AR, move slowly to find the floor, then aim at the front left, front right and rear right floor corners in order. Tap each mark. Check the dimensions and enter ceiling height manually. The model assumes straight walls and a flat ceiling.</p></details></article>
+<article><h2>Positions in meters</h2><p>Face the screen. Measure from the left wall, the screen wall and the floor to each speaker’s acoustic center and the mic capsule.</p><div id="positions"></div><button class="primary wide" data-tab="measure">Set up measurement →</button></article>
+<article><h2>Local project</h2><p>Geometry, material labels and measured summaries stay in this browser. Export to move them to another device.</p><div class="line"><button id="save">Export project</button><label class="file">Open project<input type="file" id="open" accept=".json"></label></div></article>
+</div></div></section>
+<section id="measure" hidden>
+<div class="heading"><div><small>02 / CAPTURE</small><h1>Measure the room</h1></div></div>
+<div class="columns"><div>
+<article class="stage"><div class="line"><h2>Input monitor</h2><b id="clock">00:00</b></div>
+<video id="camera" muted playsinline hidden></video><div id="meter"><div></div></div><div class="line"><span id="level">Microphone off</span><span>Peak · dBFS</span></div><p id="status" role="status">Connect the iMM-6C before enabling the mic.</p>
+<div class="line"><button id="enable">Enable mic</button><button id="record" class="primary" disabled>Start recording</button><button id="stop" hidden>Cancel</button></div></article>
+<article><h2>Capture settings</h2><label>Input device<select id="mic"><option value="">System default</option></select></label><p id="device">Confirm Android is routing the USB microphone. Disconnect Bluetooth headsets.</p>
+<label>Take name<input id="take" maxlength="54" placeholder="Before treatment"></label>
+<label class="check"><input type="checkbox" id="optical">Check flash timing with rear camera</label><p>Point the preview center at the screen. Brightness samples are discarded after analysis. No frames are stored.</p>
+<label class="file">Load iMM-6C calibration<input id="cal" type="file" accept=".txt,.frd,.csv"></label><p id="calinfo"></p><button id="uncal">Clear calibration</button></article>
+</div><div><article><h2>Play on the Shield</h2><p>Download the 24-second, 5.1 FLAC test video and open it in Kodi. Use multichannel PCM over HDMI. Confirm the Denon receives 5.1. Avoid upmixing.</p>
+<a class="file" href="RoomMeter-LCR.mkv" download>↓ Download LCR sweep · MKV</a>
+<ol><li>Start at low volume. The clip includes four bright flashes and high frequencies. Disable room EQ and dynamic processing for an untreated baseline.</li>
+<li>Keep the microphone fixed at ear height. Load its serial-specific text file from <a href="https://www.daytonaudio.com/" target="_blank" rel="noopener">Dayton Audio</a>. Confirm the USB input and keep the room quiet.</li>
+<li>Start recording here, then play the file from the beginning. Keep this page visible. Finish after the last flash. Recording stops at 60 s.</li>
+<li>Repeat without moving anything to check consistency. Add treatment and repeat again at the same volume and mic orientation.</li></ol>
+<p>Timing chirps use the center speaker. Sweeps run left, center, right. There’s no dedicated LFE. Bass management may route low frequencies to your sub.</p></article>
+<article><h2>Saved takes</h2><div id="takes"></div></article></div></div></section>
+<section id="results" hidden>
+<div class="heading"><div><small>03 / TREATMENT</small><h1>Reflection analysis</h1></div><button id="add" data-tab="measure">New take</button></div>
+<div id="empty"><article><h2>No measurements yet</h2><p>Record a baseline or use Explore demo to try a synthetic before and after.</p></article></div>
+<div id="analysis" hidden>
+<article><div class="controls"><label>Baseline<select id="before"></select></label><label>Compare with<select id="after"></select></label><label>Speaker<select id="scope"><option>All three</option><option>Left</option><option>Center</option><option>Right</option></select></label></div>
+<div id="bands"></div><p id="caution"></p></article>
+<div class="columns"><div><article><div class="line"><h2>Surface contributions</h2><b id="fit"></b></div>
+<p>Estimated first reflection level relative to direct sound. Choose a surface to inspect its timing.</p><div id="ranking"></div><p id="explain"></p></article>
+<article><h2>Measured octave bands</h2><p>Response is relative to the sweep in digital units. Late energy compares 50–400 ms with the first 50 ms. Values are in dB.</p><div id="response"></div></article></div>
+<div><article class="stage"><div class="line"><h2>Energy over time</h2><select id="ear" aria-label="Plot speaker"><option>Left</option><option>Center</option><option>Right</option></select></div><canvas id="plot" width="800" height="480"></canvas><div id="legend"></div><p id="arrival"></p></article>
+<article><h2>Recording quality</h2><div id="quality"></div></article>
+<article><h2>Reading the estimate</h2><p>The solver mirrors each speaker in six room planes and fits nonnegative reflected energy to the measured impulse responses. It accounts for extra path length. It cannot uniquely separate coincident arrivals, furniture, speaker directivity or later bounces. At low frequencies, modes and long wavelengths limit localization.</p><p>Compare several repeat takes. Small changes can be positioning error. Check the measured traces before attributing a difference to a panel.</p></article>
+</div></div></div></section></main>
+<div id="ar" hidden><div id="aim">+</div><div id="arbar"><p id="artip"></p><button id="mark">Mark corner</button> <button id="exit">Exit</button></div></div>
+<script src="acoustics.js"></script><script src="app.js"></script><script src="compare.js"></script><script src="capture.js"></script></body></html>
+
