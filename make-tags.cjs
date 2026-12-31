@@ -20,5 +20,9 @@ const labels=['Front','Rear','Left','Right','Floor','Ceiling']
  }).join('')).join('')
  await page.setContent('<style>@page{size:letter;margin:0}body{margin:12mm 0 0;font:10pt/1.3 Arial}section{width:190mm;height:120mm;display:flex;align-items:center;margin:0 auto;position:relative;break-inside:avoid}section:before,section:after{content:"";position:absolute;width:100%;border-top:.22mm dashed #777}section:before{top:0}section:after{bottom:0}.high{margin-bottom:10mm}.low{break-after:page}svg{width:120mm;height:120mm}aside{width:67mm}h1{font-size:23pt;line-height:1.1;margin:4mm 0}</style>'+slopes)
  await page.pdf({path:'docs/RoomMeter-slopes.pdf',preferCSSPageSize:true,printBackground:true})
+ const singles=labels.concat(['Left slope','Right slope','Front slope','Rear slope']).map((label,i)=>
+ '<section>'+dictionary.generateSVG(i*2)+'<aside><small>ROOMMETER / PLANE FIT</small><h1>'+label+'<br>#'+String(i*2).padStart(2,'0')+'</h1><p>96 mm black edge · Print 100%</p><p>'+(['Beside screen on front wall','Rear wall','Left facing screen','Right facing screen','Flat floor','Flat ceiling · optional'][i]||'Flat on the incline, away from seams')+'</p><p>Keep white margin. Scan from at least three different positions.</p></aside></section>').join('')
+ await page.setContent('<style>@page{size:letter;margin:0}body{margin:9mm 0 0;font:10pt/1.4 Arial}section{height:130mm;display:flex;align-items:center;margin:0 10mm;border-bottom:1px dashed #ccc;box-sizing:border-box;break-inside:avoid}section:nth-child(even){break-after:page;border:0}svg{width:120mm;height:120mm}aside{width:66mm}h1{font-size:22pt;line-height:1.1;margin:4mm 0}</style>'+singles)
+ await page.pdf({path:'docs/RoomMeter-planes.pdf',preferCSSPageSize:true,printBackground:true})
  await browser.close()
 })()

@@ -6,7 +6,7 @@ const TagRoom=(()=>{
  const dist=(a,b)=>Math.hypot(...a.map((x,k)=>x-b[k]))
  // Opposite corners share a 3D midpoint. Intersect the two projected
  // diagonals to recover relative depths, then scale by the printed edge.
- function locate(corners,w,h,view,edge){
+ function locate(corners,w,h,view,edge,details=false){
  const m=view.transform.matrix,p=view.projectionMatrix
  const rays=corners.map(({x,y})=>[((x+.5)*2/w-1+p[8])/p[0],(1-(y+.5)*2/h+p[9])/p[5],-1])
  const sub=(a,b)=>a.map((v,i)=>v-b[i]),cross=(a,b)=>a[0]*b[1]-a[1]*b[0]
@@ -21,7 +21,12 @@ const TagRoom=(()=>{
  Math.abs(dist(relative[0],relative[2])/dist(relative[1],relative[3])-1)>.2)return null
  const mid=a.map((x,i)=>(x+t*u[i])*z)
  const axis=i=>m[12+i]+mid[0]*m[i]+mid[1]*m[4+i]+mid[2]*m[8+i]
- return [axis(0),axis(2),axis(1)]
+ const point=[axis(0),axis(2),axis(1)]
+ if(!details)return point
+ const origin=[m[12],m[14],m[13]]
+ const world=ray=>[0,2,1].map(i=>m[i]*ray[0]+m[4+i]*ray[1]+m[8+i]*ray[2])
+ return {point,origin,rays:rays.map(world),relative:relative.map(world)}
+
  }
  function stable(samples){
  if(samples.length<3)return null

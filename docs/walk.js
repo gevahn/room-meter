@@ -77,7 +77,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.37.0')
+ worker=new Worker('live-fit.js?v=1.38.0')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
