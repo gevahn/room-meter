@@ -145,11 +145,12 @@ const Drift=(()=>{
  }
  replay(cloud,solution){
  for(const f of this.frames){
- const shift=solution.offset(f.t)
+ const apply=solution.at?.(f.t),shift=apply?null:solution.offset(f.t)
  cloud.frame++;cloud.prune()
  for(let i=f.start;i<f.end;i++){
  const j=3*i
- cloud.add([this.data[j]/1000+shift[0],this.data[j+1]/1000+shift[1],this.data[j+2]/1000+shift[2]],this.colors?.[i])
+ const p=[this.data[j]/1000,this.data[j+1]/1000,this.data[j+2]/1000]
+ cloud.add(apply?apply(p):add(p,shift),this.colors?.[i])
  }
  }
  }

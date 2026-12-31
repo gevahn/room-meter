@@ -8,8 +8,26 @@ $('anchorMic').onchange=()=>{
  $('anchorInfo').hidden=!$('anchorMic').checked
  $('anchorInfo').textContent='Start at the modeled mic instead of the room center. Hold the phone '+state.g.points[3].join(' / ')+' m from left wall, front wall and floor. Face straight forward. Room '+state.g.size.join(' × ')+' m. Check these values before starting.'
 }
+const tapeInputs=['Width','Depth','Height'].map(name=>{
+ const l=$el('label',name+' (ft)'),x=$el('input')
+ x.type='number';x.inputMode='decimal';x.step='any';x.required=true
+ l.append(x);$('driftTape').querySelector('.three').append(l);x.oninput=readTape
+ return x
+})
+function readTape(){
+ const size=tapeInputs.map(x=>Math.round(+x.value*3048)/10000)
+ const valid=size.every(v=>v>=1&&v<=25)
+ $('driftMeters').textContent=valid?size.join(' × ')+' m':'Enter decimal feet. Each length must convert to 1–25 m.'
+ return valid?size:null
+}
+$('useDriftTape').onchange=()=>{$('driftTape').hidden=!$('useDriftTape').checked}
 $('driftTags').onchange=()=>{$('driftInfo').hidden=!$('driftTags').checked}
 $('walk').onclick=()=>{
+ const preset=new URLSearchParams(location.search).get('tapeFt')?.split(',').map(Number)
+ const supplied=preset?.length===3&&preset.every(v=>v*.3048>=1&&v*.3048<=25)
+ tapeInputs.forEach((x,i)=>x.value=supplied?preset[i]:+(state.g.size[i]/.3048).toFixed(4))
+ $('useDriftTape').checked=!!supplied||state.custom
+ $('useDriftTape').onchange();readTape()
  const survey=state.tagSurvey
  const valid=survey?.mode==='planes'&&survey.checks?.length>=3&&survey.size.every((n,k)=>Math.abs(n-state.g.size[k])<.015)
  $('registerLabel').hidden=!valid;$('registerTags').checked=!!valid
@@ -55,26 +73,30 @@ function sampler(gl,session,cols=Walk.cols,rows=Walk.rows){
 }
 window.roomCameraSampler=sampler
 function driftReader(gl,edge){
- const visits=new Drift.Visits(),status=$('driftStatus')
- let worker,read,pending,last=-Infinity,missing=0,loops=0
+ const list=[],visits=new Drift.Visits(),status=$('driftStatus')
+ let worker,read,pending,last=-Infinity,missing=0
  const say=text=>{status.textContent=text}
  const stop=()=>{worker?.terminate();worker=null;pending=null;read=null}
  const fail=()=>{stop();say('Tag camera unavailable · continuing with depth only')}
  try{
- worker=new Worker('tag-worker.js?v=1.39.0')
+ worker=new Worker('tag-worker.js?v=1.40.0&walk=1')
  worker.onerror=fail
  worker.onmessage=({data})=>{
  if(!pending)return
  const {view,t,w,h}=pending;pending=null
  for(const {id,corners} of data){
- const p=TagRoom.locate(corners,w,h,view,edge)
- if(!p)continue
+ const obs=TagRoom.locate(corners,w,h,view,edge,true)
+ if(!obs)continue
+ const p=obs.point
  const origin=[0,2,1].map(k=>view.transform.matrix[12+k])
  if(TagRoom.dist(p,origin)>1.65){say('Move closer to #'+id);continue}
- if(visits.see(id,t,p))loops=Drift.solve(visits.events).report.loops.length
+ Bundle.collect(list,id,t,obs)
+ visits.see(id,t,p)
  const locked=visits.last.get(id).locked
  const events=visits.events
- say('#'+id+(locked?' ✓':' · hold steady')+' · '+new Set(events.map(e=>e.id)).size+' tags · '+loops+' revisit'+(loops===1?'':'s'))
+ const ids=new Set(events.map(e=>e.id))
+ const repeats=[...ids].filter(k=>events.filter(e=>e.id===k).at(-1).t-events.find(e=>e.id===k).t>4000).length
+ say('#'+id+(locked?' ✓':' · hold steady')+' · '+ids.size+' tags · '+repeats+' revisited'+(repeats<2?' (need 2)':''))
  }
  }
  say('Pause at a tag, then revisit it before Review')
@@ -94,13 +116,19 @@ function driftReader(gl,edge){
  worker.postMessage({width:w,height:h,data},[data.buffer])
  }catch{fail()}
  }
- return {visits,frame,stop}
+ return {visits,frame,stop,list}
 }
 function describeDrift(d){
  const cm=v=>Math.round(v*100)+' cm'
+ const b=d.bundle
+ if(b?.applied){
+ const tape=b.tape?b.tape.checks.length+' boundary tags used. ':''
+ const registration=d.registration?'Aligned with '+d.registration.ids.length+' tags.':'No absolute room alignment.'
+ return '6-DOF · '+b.count+' tags · '+b.views+' views · peak correction '+cm(b.peak)+' / '+b.degrees.toFixed(1)+'°. Corner ray RMS '+(b.before.rms*1000).toFixed(1)+' → '+(b.after.rms*1000).toFixed(1)+' mm. '+tape+registration
+ }
  const note=d.applied?'Tag mismatch '+cm(d.before)+' → '+cm(d.after)+' · peak shift '+cm(d.peak)+'.':
  !d.loops.length?'No usable tag revisits. Cloud unchanged.':d.peak<.02?'Shift below 2 cm. Cloud unchanged.':'Inconsistent or large offsets. Cloud unchanged.'
- return d.loops.length+' tag revisit'+(d.loops.length===1?'':'s')+' · '+note+(d.rejected?' Rejected '+d.rejected+' outliers.':'')+(d.registration?' Aligned to '+d.registration.ids.length+' tape survey tags.':d.requested?' Survey alignment unavailable. Check the room outline.':'')
+ return (b?.reason?b.reason+'. ':'')+(d.tapeSize&&!d.registration?'Tape box not registered. ':'')+(d.applied?'Translation only · ':'')+d.loops.length+' tag revisit'+(d.loops.length===1?'':'s')+' · '+note+(d.rejected?' Rejected '+d.rejected+' outliers.':'')+(d.registration?' Aligned to '+d.registration.ids.length+' tape boundary or survey tags.':d.requested?' Survey alignment unavailable. Check the room outline.':'')
 }
 function map(points,ref,view,pins){
  const c=$('liveMap').getContext('2d'),r=Walk.rotate(ref.origin,ref.yaw)
@@ -122,6 +150,9 @@ function map(points,ref,view,pins){
 }
 $('walkGo').onclick=async()=>{
  const useTags=$('driftTags').checked,tagEdge=+$('driftWidth').value/1000
+ const constrained=useTags&&$('useDriftTape').checked,tapeSize=constrained?readTape():null
+ if(constrained&&!tapeSize)return
+ let solving=false,solver=null
  if(useTags&&!$('driftWidth').reportValidity())return
  let reader,history,wallTime,pinTimes=[]
  $('driftStatus').hidden=!useTags
@@ -137,7 +168,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.39.0')
+ worker=new Worker('live-fit.js?v=1.40.0')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
@@ -197,7 +228,7 @@ $('walkGo').onclick=async()=>{
  domOverlay:{root:$('walkXR')},depthSensing:{usagePreference:['cpu-optimized'],dataFormatPreference:['luminance-alpha','float32'],matchDepthView:true}
  })
  session.addEventListener('end',()=>{
- ended=true;reader?.stop();reader=history=null;stopWorker();$('walkXR').hidden=true
+ ended=true;solver?.terminate();reader?.stop();reader=history=null;stopWorker();$('walkXR').hidden=true
  for(const id of ['front','again','finish','pin','walkExit'])$(id).onclick=null
  cloud=null;colors=null;$('coverage').replaceChildren();dots.clearRect(0,0,360,560)
  if(done)review(done,pins,want)
@@ -209,6 +240,7 @@ $('walkGo').onclick=async()=>{
  if(ended)return
  if(want)try{colors=sampler(gl,session)}catch{}
  reset();$('walkXR').hidden=false
+ $('again').disabled=false
  $('walkExit').onclick=()=>session.end()
  $('again').onclick=reset
  $('front').onclick=()=>{
@@ -240,13 +272,37 @@ $('walkGo').onclick=async()=>{
  $('object').selectedIndex=(i+1)%4
  }
  $('finish').onclick=()=>{
- if(!ref)return
+ if(!ref||solving)return
+ if(!reader)return finalize(null)
+ solving=true;stopWorker();reader.stop()
+ $('finish').disabled=$('again').disabled=$('pin').disabled=true
+ $('driftStatus').textContent='Fitting camera poses and markers…'
+ function complete(report){
+ if(!solving||ended)return
+ solver?.terminate();solver=null
+ finalize(report)
+ }
+ try{
+ solver=new Worker('bundle-worker.js?v=1.40.0')
+ solver.onmessage=e=>complete(e.data)
+ solver.onerror=()=>complete({reason:'Pose solver unavailable'})
+ solver.postMessage({list:reader.list,edge:tagEdge,ref,size:tapeSize})
+ }catch{complete({reason:'Pose solver unavailable'})}
+ }
+ function finalize(bundle){
+ if(ended||!ref)return
  let alignment=null,drift=null
  if(reader){
  const solution=Drift.solve(reader.visits.events)
+ if(bundle?.applied){
+ Object.assign(solution,Bundle.trajectory(bundle,ref))
+ solution.report.applied=true
+ }
  const requested=$('registerTags').checked&&reader.visits.events.length>0
  if(requested)alignment=Drift.align(solution,state.tagSurvey,state.g.size)
- drift={...solution.report,requested,registration:alignment?.info,edge:tagEdge,step:history.step}
+ if(tapeSize?.some((v,i)=>Math.abs(v-state.g.size[i])>.015))alignment=null
+ if(bundle?.registration&&!anchored&&!alignment)alignment=Bundle.alignment(bundle.registration)
+ drift={...solution.report,bundle,tapeSize,observations:reader.list,requested,registration:alignment?.info,edge:tagEdge,step:history.step}
  if(solution.report.applied){
  const rebuilt=new Walk.Cloud()
  history.replay(rebuilt,solution)
@@ -257,17 +313,19 @@ $('walkGo').onclick=async()=>{
  fit=null
  }else{
  drift.applied=false;drift.after=drift.before;alignment=null;drift.registration=null
+ if(bundle){bundle.applied=false;bundle.reason='Not enough repeated depth after correction'}
  }
  }
  }
  const points=cloud.points(true,65000)
- let result=anchored||alignment?Walk.anchored(points,ref,state.g,alignment):null
+ const surveyRoom=alignment&&tapeSize?{...state.g,size:tapeSize}:state.g
+ let result=anchored||alignment?Walk.anchored(points,ref,surveyRoom,alignment):null
  if(alignment&&result.points.length<Math.max(50,points.length*.25)){
  drift.registration=null;alignment=null
  result=anchored?Walk.anchored(points,ref,state.g):null
  }
  if(!result)result=Walk.fit(points,ref,true,{front,previous:fit,prior:state.g.size,pins})
- if(!result.ok)return
+ if(!result.ok){notice('The room fit failed. Please restart the walkthrough.');session.end();return}
  // Capture all remaining voxels before releasing the live scan. This
  // includes single observations and points outside the final enclosure.
  const raw=[]
@@ -283,13 +341,14 @@ $('walkGo').onclick=async()=>{
  }
  done=result;session.end()
  }
- space.addEventListener?.('reset',()=>{reset();setHint('Tracking origin changed. Set front again to restart.')})
+ space.addEventListener?.('reset',()=>{if(solving)return;reset();setHint('Tracking origin changed. Set front again to restart.')})
  function frame(t,f){
  if(ended)return
  gl.bindFramebuffer(gl.FRAMEBUFFER,session.renderState.baseLayer.framebuffer)
  gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)
  try{
  const pose=f.getViewerPose(space),view=pose?.views[0]
+ if(solving)return
  if(!view||pose.emulatedPosition){
  dots.clearRect(0,0,360,560)
  wall=target=head=null;$('front').disabled=$('pin').disabled=true
@@ -408,7 +467,7 @@ function review(model,pins,want){
  }
  function field(parent,label,v,cb,min=.01){
  const l=$el('label',label),x=$el('input')
- x.type='number';x.step='.01';x.min=min;x.max=25;x.value=v
+ x.type='number';x.step=min===1?'.0001':'.01';x.min=min;x.max=25;x.value=v
  x.oninput=()=>{cb(+x.value);check()}
  l.append(x);parent.append(l);columns.push(x);return x
  }

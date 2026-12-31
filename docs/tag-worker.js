@@ -1,7 +1,7 @@
 'use strict'
 importScripts('vendor/cv.js','vendor/aruco.js','vendor/dictionaries/apriltag_36h11.js')
 const dict=AR.DICTIONARIES.APRILTAG_36h11
-dict.codeList=dict.codeList.slice(0,20)
+dict.codeList=dict.codeList.slice(0,new URL(location.href).searchParams.has('walk')?52:20)
 dict.tau=2
 const detector=new AR.Detector({dictionaryName:'APRILTAG_36h11'})
 onmessage=({data})=>{

@@ -1,0 +1,64 @@
+const test=require('node:test'),assert=require('node:assert/strict')
+const Bundle=require('../docs/bundle')
+const ref={origin:[0,0,0],yaw:.12},size=[3.2004,4.8768,2.286],edge=.096
+const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,s)=>a.map(v=>v*s)
+const norm=p=>Math.hypot(...p)
+function trial(repeat=true,gain=1){
+ const list=[],layouts=[]
+ for(let k=0;k<3;k++)for(let sign of [-1,1])for(let j=0;j<2;j++){
+ const vec=(a,b,c)=>[0,1,2].map(i=>[a,b,c][(i+3-k)%3])
+ const p=vec(sign*size[k]/2,j ? .68 : -.68,.17)
+ layouts.push([p,vec(-sign,0,0),vec(0,1,0),vec(0,0,sign)])
+ }
+ for(let pass=0;pass<(repeat?3:1);pass++)layouts.forEach(([p,n,u,v],i)=>{
+ for(let j=0;j<4;j++){
+ const t=pass*24000+i*2000+j*310,r=gain*t/72000
+ const spin=Bundle.rotation(mul([.024,-.031,.089],r)),rot=a=>Bundle.rot(spin,a)
+ const raw=a=>add(rot(a),mul([.13,-.095,.07],r))
+ const eye=add(add(p,mul(n,.8)),mul(u,.12*(j-1)))
+ const origin=raw(eye),point=raw(p)
+ const rays=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>sub(raw(add(p,mul(add(mul(u,a),mul(v,b)),edge/2))),origin))
+ Bundle.collect(list,i+20,t,{point,origin,relative:rays,rays})
+ }
+ })
+ return {list,size,edge,ref}
+}
+test('joint square and 6-DOF trajectory fit closes loops under tape constraints',()=>{
+ const data=trial(),s=Bundle.solve(data)
+ console.log('BA',s.count,s.peak,s.degrees,s.before,s.after,s.tape?.to)
+ assert(s.applied)
+ assert(s.registration)
+ assert.equal(s.registration.ids.length,12)
+ const transform=Bundle.trajectory(s,ref)
+ assert(s.after.rms<s.before.rms*.25)
+ const last=s.knots.at(-1).pose
+ assert(last.every(v=>Math.abs(v)>.008))
+ for(const views of data.list.filter(Boolean)){
+ const first=transform.correct(views[0].point,views[0].t)
+ for(const v of views)assert(norm(sub(transform.correct(v.point,v.t),first))<.035)
+ }
+ assert.deepEqual(s.tape.size,size)
+})
+test('no false closure for one pass, stationary or insufficient observations',()=>{
+ assert(!Bundle.solve(trial(false)).applied)
+ assert(!Bundle.solve(trial(true,0)).applied)
+ const data=trial()
+ data.list.length=21
+ assert(!Bundle.solve(data).applied)
+})
+
+test('32 markers with imperfect corner rays and unconstrained interior landmarks',()=>{
+ const data=trial()
+ for(let i=32;i<52;i++){
+ const shift=[(i%3)*.21,.08,-.25]
+ data.list[i]=data.list[20+i%12].map(o=>({...o,point:add(o.point,shift),origin:add(o.origin,shift)}))
+ }
+ for(const views of data.list.filter(Boolean))for(const obs of views){
+ obs.rays=obs.rays.map((ray,j)=>ray.map((v,k)=>v+.0008*Math.sin(.003*obs.t+11*j+7*k)))
+ }
+ const s=Bundle.solve(data)
+ assert.equal(s.count,32)
+ assert(s.applied)
+ assert(s.after.rms<s.before.rms*.35)
+ assert(s.degrees>2&&s.degrees<8)
+})

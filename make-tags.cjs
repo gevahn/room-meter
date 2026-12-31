@@ -24,5 +24,11 @@ const labels=['Front','Rear','Left','Right','Floor','Ceiling']
  '<section>'+dictionary.generateSVG(i*2)+'<aside><small>ROOMMETER / PLANE FIT</small><h1>'+label+'<br>#'+String(i*2).padStart(2,'0')+'</h1><p>96 mm black edge · Print 100%</p><p>'+(['Beside screen on front wall','Rear wall','Left facing screen','Right facing screen','Flat floor','Flat ceiling · optional'][i]||'Flat on the incline, away from seams')+'</p><p>Keep white margin. Scan from at least three different positions.</p></aside></section>').join('')
  await page.setContent('<style>@page{size:letter;margin:0}body{margin:9mm 0 0;font:10pt/1.4 Arial}section{height:130mm;display:flex;align-items:center;margin:0 10mm;border-bottom:1px dashed #ccc;box-sizing:border-box;break-inside:avoid}section:nth-child(even){break-after:page;border:0}svg{width:120mm;height:120mm}aside{width:66mm}h1{font-size:22pt;line-height:1.1;margin:4mm 0}</style>'+singles)
  await page.pdf({path:'docs/RoomMeter-planes.pdf',preferCSSPageSize:true,printBackground:true})
+ const tracking=Array.from({length:32},(_,i)=>{
+ const id=20+i
+ return '<section>'+dictionary.generateSVG(id)+'<aside><small>ROOMMETER / TRACKING</small><h1>#'+id+'</h1><b>AprilTag 36h11</b><p>96 mm black edge<br>Print 100% · Keep white margin</p><p>Use once. Place flat on a fixed surface. Spread markers across the room at different heights.</p></aside></section>'
+ }).join('')
+ await page.setContent('<style>@page{size:letter;margin:0}body{margin:9mm 0 0;font:10pt/1.4 Arial}section{height:130mm;display:flex;align-items:center;margin:0 10mm;border-bottom:1px dashed #ccc;box-sizing:border-box;break-inside:avoid}section:nth-child(even){break-after:page;border:0}svg{width:120mm;height:120mm}aside{width:66mm}h1{font-size:36pt;line-height:1.1;margin:4mm 0}</style>'+tracking)
+ await page.pdf({path:'docs/RoomMeter-tracking.pdf',preferCSSPageSize:true,printBackground:true})
  await browser.close()
 })()
