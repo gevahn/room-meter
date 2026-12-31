@@ -175,7 +175,7 @@ $('tagGo').onclick=async()=>{
  const space=await session.requestReferenceSpace('local')
  if(ended)return
  space.addEventListener?.('reset',()=>stop('Tracking origin changed. Restart the marker scan.'))
- worker=new Worker('tag-worker.js?v=1.42.1')
+ worker=new Worker('tag-worker.js?v=1.43.0')
  worker.onerror=()=>stop('Tag reader failed to load. Reload and try again.')
  worker.onmessage=({data})=>{
  if(ended||!pending)return
@@ -237,7 +237,7 @@ $('tagGo').onclick=async()=>{
  else if(!pending&&t-last>180){
  last=t
  if(v.camera){
- const k=800/Math.max(v.camera.width,v.camera.height)
+ const k=Math.min(1,1600/Math.max(v.camera.width,v.camera.height))
  const w=Math.round(v.camera.width*k),h=Math.round(v.camera.height*k)
  if(!read||read.w!==w||read.h!==h)read={w,h,get:roomCameraSampler(gl,session,w,h)}
  const data=read.get(v)

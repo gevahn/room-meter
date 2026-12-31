@@ -1,5 +1,5 @@
 'use strict'
-importScripts('cloud.js?v=1.42.1')
+importScripts('cloud.js?v=1.43.0')
 onmessage=({data:{coords,ref,front,previous}})=>{
  const points=[]
  for(let i=0;i<coords.length;i+=3)points.push([coords[i],coords[i+1],coords[i+2]])

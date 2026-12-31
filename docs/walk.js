@@ -79,7 +79,7 @@ function driftReader(gl,edge){
  const stop=()=>{worker?.terminate();worker=null;pending=null;read=null}
  const fail=()=>{stop();say('Tag camera unavailable · continuing with depth only')}
  try{
- worker=new Worker('tag-worker.js?v=1.42.1&walk=1')
+ worker=new Worker('tag-worker.js?v=1.43.0&walk=1')
  worker.onerror=fail
  worker.onmessage=({data})=>{
  if(!pending)return
@@ -88,9 +88,10 @@ function driftReader(gl,edge){
  const obs=TagRoom.locate(corners,w,h,view,edge,true)
  if(!obs)continue
  const p=obs.point
- const origin=[0,2,1].map(k=>view.transform.matrix[12+k])
- if(TagRoom.dist(p,origin)>1.65){say('Move closer to #'+id);continue}
+ obs.pixels=Math.min(...corners.map(({x,y},i)=>Math.hypot(x-corners[(i+1)%4].x,y-corners[(i+1)%4].y)))
+ obs.confidence=Math.min(1,obs.pixels/60,1.65/TagRoom.dist(p,obs.origin))**2
  Bundle.collect(list,id,t,obs)
+ if(obs.confidence<.24){say('Tracking #'+id+' · move closer for a lock');continue}
  visits.see(id,t,p)
  const locked=visits.last.get(id).locked
  const events=visits.events
@@ -106,7 +107,7 @@ function driftReader(gl,edge){
  last=t
  try{
  if(!view.camera){if(++missing>=12)fail();return}
- const k=800/Math.max(view.camera.width,view.camera.height)
+ const k=Math.min(1,1600/Math.max(view.camera.width,view.camera.height))
  const w=Math.round(view.camera.width*k),h=Math.round(view.camera.height*k)
  if(!read||read.w!==w||read.h!==h)read={w,h,get:sampler(gl,session,w,h)}
  const data=read.get(view)
@@ -124,9 +125,9 @@ function describeDrift(d){
  if(b?.applied){
  const tape=b.tape?b.tape.checks.length+' labeled boundary tags used. ':d.tapeSize?'No labeled boundary tags used. ':''
  const registration=d.registration?'Aligned with '+d.registration.ids.length+' geometry tags.':d.mic?'Aligned at the mic.':'Tracking correction only.'
- return '6-DOF · '+b.count+' tags · '+b.views+' views · peak correction '+cm(b.peak)+' / '+b.degrees.toFixed(1)+'°. Corner ray RMS '+(b.before.rms*1000).toFixed(1)+' → '+(b.after.rms*1000).toFixed(1)+' mm. '+tape+registration
+ return '6-DOF · '+(b.graph?b.graph.nodes+' poses · '+b.graph.loops+' loops · '+b.graph.matches+' depth matches · ':'')+b.count+' tags · '+b.views+' views · peak correction '+cm(b.peak)+' / '+b.degrees.toFixed(1)+'°. Corner ray RMS '+(b.before.rms*1000).toFixed(1)+' → '+(b.after.rms*1000).toFixed(1)+' mm. '+tape+registration
  }
- const note=d.applied?'Tag mismatch '+cm(d.before)+' → '+cm(d.after)+' · peak shift '+cm(d.peak)+'.':
+ const note=!d.applied&&d.rejected>=2&&d.rejected>d.loops.length?'Most revisits disagreed. Cloud unchanged.':d.applied?'Tag mismatch '+cm(d.before)+' → '+cm(d.after)+' · peak shift '+cm(d.peak)+'.':
  !d.loops.length?'No usable tag revisits. Cloud unchanged.':d.peak<.02?'Shift below 2 cm. Cloud unchanged.':'Inconsistent or large offsets. Cloud unchanged.'
  return (b?.reason?b.reason+'. ':'')+(d.tapeSize&&!d.mic&&!d.registration?'Tape box not registered. ':'')+(d.applied?'Translation only · ':'')+d.loops.length+' tag revisit'+(d.loops.length===1?'':'s')+' · '+note+(d.rejected?' Rejected '+d.rejected+' outliers.':'')+(d.registration?' Aligned to '+d.registration.ids.length+' tape boundary or survey tags.':d.requested?' Survey alignment unavailable. Check the room outline.':'')
 }
@@ -168,7 +169,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.42.1')
+ worker=new Worker('live-fit.js?v=1.43.0')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
@@ -214,7 +215,7 @@ $('walkGo').onclick=async()=>{
  $('driftStatus').textContent=''
  dots.clearRect(0,0,360,560)
  ;['Left speaker','Center speaker','Right speaker','Mic position'].forEach((label,i)=>$('object').options[i].textContent=label)
- front=wall=survey=null;$('object').options[4].textContent='Front wall beside screen'
+ pinTimes=[];wallTime=undefined;front=wall=survey=null;$('object').options[4].textContent='Front wall beside screen'
  ref=fit=target=head=advice=null;focus=-1;$('coach').hidden=true;if(cloud)cloud.reset();else cloud=new Walk.Cloud();pins=[null,null,null,null];calc=paint=0
  $('front').hidden=false;$('front').disabled=true
  $('again').hidden=$('finish').hidden=$('markers').hidden=$('radar').hidden=true
@@ -245,7 +246,7 @@ $('walkGo').onclick=async()=>{
  $('again').onclick=reset
  $('front').onclick=()=>{
  if(!head)return
- if(useTags){reader=driftReader(gl,tagEdge);history=new Drift.History(want)}
+ history=new Drift.History(useTags&&want);if(useTags)reader=driftReader(gl,tagEdge)
  ref=head;survey=new Walk.Survey(ref,state.g.size,anchored?state.g.points[3]:null);if(!anchored)startWorker();lastDepth=performance.now()
  $('front').hidden=true;$('again').hidden=$('finish').hidden=$('markers').hidden=$('radar').hidden=false
  $('finish').disabled=$('pin').disabled=true
@@ -283,15 +284,17 @@ $('walkGo').onclick=async()=>{
  finalize(report)
  }
  try{
- solver=new Worker('bundle-worker.js?v=1.42.1')
+ solver=new Worker('bundle-worker.js?v=1.43.0')
  solver.onmessage=e=>complete(e.data)
  solver.onerror=()=>complete({reason:'Pose solver unavailable'})
- solver.postMessage({list:reader.list,edge:tagEdge,ref,size:tapeSize})
+ const graph=history.graphInput()
+ solver.postMessage({list:reader.list,edge:tagEdge,ref,size:tapeSize,graph},[graph.points.buffer])
  }catch{complete({reason:'Pose solver unavailable'})}
  }
  function finalize(bundle){
  if(ended||!ref)return
  let alignment=null,drift=null
+ const replay={depth:history.archive(),pins,pinTimes,front,wallTime}
  if(reader){
  const solution=Drift.solve(reader.visits.events)
  if(bundle?.applied){
@@ -334,7 +337,7 @@ $('walkGo').onclick=async()=>{
  raw.push([Math.round(cloud.xyz[j]*1000),Math.round(cloud.xyz[j+1]*1000),Math.round(cloud.xyz[j+2]*1000),cloud.rgb[i],cloud.hits[i]])
  }
  result.capture={
- drift,captured:new Date().toISOString(),mode:alignment?'survey':anchored?'mic':'fit',initialRoom:structuredClone(state.g),
+ replay,drift,captured:new Date().toISOString(),mode:alignment?'survey':anchored?'mic':'fit',initialRoom:structuredClone(state.g),
  ref,front,pins,coverage:advice,frames:cloud.frame,merged:cloud.merged,pruned:cloud.pruned,recycled:cloud.recycled,
  coordinates:'WebXR local. Cloud rows [x mm, z mm, y mm, RGB integer (-1 absent), hits]. Ref origin, pins and front use x,z,y meters. Room axes right, rear, up in meters. Yaw in radians.',
  cloud:raw
@@ -376,7 +379,7 @@ $('walkGo').onclick=async()=>{
  }
  let pixels
  if(colors)try{pixels=colors(view)}catch{colors=null}
- history?.begin(t)
+ history?.begin(t,view)
  try{if(cloud.sample(view,depth,pixels,dots,history)>25)lastDepth=t}finally{pixels?.fill(0)}
  }
  const aim=marking?wall:target

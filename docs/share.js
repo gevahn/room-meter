@@ -20,7 +20,7 @@ const FullExport=(()=>{
  }finally{db.close()}
  }
  function describe(){
- $('shareInfo').textContent=current?'Includes '+current.scan.cloud.length.toLocaleString()+' scan points, positions, colors, calibration and all measured summaries. No images or audio.':'Includes all saved project data. No full scan is available for this project.'
+ $('shareInfo').textContent=current?'Includes '+current.scan.cloud.length.toLocaleString()+' scan points, '+(current.scan.replay?'time-indexed depth and camera poses, ':'')+'positions, colors, calibration and all measured summaries. No images or audio.':'Includes all saved project data. No full scan is available for this project.'
  }
  async function retain(scan){
  current=scan?{id:crypto.randomUUID(),scan}:null

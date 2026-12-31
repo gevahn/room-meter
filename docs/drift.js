@@ -71,7 +71,7 @@ const Drift=(()=>{
  const after=loops.map(a=>length(sub(a.delta,sub(shift(a.end),shift(a.start)))))
  const rms=v=>Math.sqrt(v.reduce((s,x)=>s+x*x,0)/(v.length||1))
  const peak=Math.max(0,...knots.map(k=>length(k.offset)))
- const applied=peak>=.02&&peak<=.8&&rms(after)<.10&&rms(after)<rms(before)
+ const applied=!(rejected>=2&&rejected>loops.length)&&peak>=.02&&peak<=.8&&rms(after)<.10&&rms(after)<rms(before)
  const offset=applied?shift:()=>[0,0,0]
  const correct=(p,t)=>p?add(p,offset(t)):null
  return {offset,correct,report:{events,loops,rejected,knots,before:rms(before),after:applied?rms(after):rms(before),peak,applied}}
@@ -122,7 +122,7 @@ const Drift=(()=>{
  this.colors=color?new Int32Array(max):null
  this.max=max;this.frames=[];this.n=0;this.step=1;this.index=0
  }
- begin(t){
+ begin(t,view){
  if(this.index++%this.step){this.record=false;return}
  if(this.n+1024>this.max){
  let end=0
@@ -135,13 +135,44 @@ const Drift=(()=>{
  })
  this.n=end;this.step*=2
  }
- this.record=true;this.current={t,start:this.n,end:this.n};this.frames.push(this.current)
+ this.record=true;this.current={t,start:this.n,end:this.n,camera:view&&Array.from(view.transform.matrix),projection:view&&Array.from(view.projectionMatrix)};this.frames.push(this.current)
  }
  push(p,rgb){
  if(!this.record||this.n>=this.max||p.some(x=>!Number.isFinite(x)||Math.abs(x)>30))return
  for(let k=0;k<3;k++)this.data[3*this.n+k]=Math.round(p[k]*1000)
  if(this.colors)this.colors[this.n]=rgb??-1
  this.current.end=++this.n
+ }
+
+ // Raw, pre-correction XYZ. Frame ranges are point indices, end exclusive.
+ archive(){
+ const bytes=new Uint8Array(this.n*6),out=new DataView(bytes.buffer)
+ for(let i=0;i<this.n*3;i++)out.setInt16(i*2,this.data[i],true)
+ const parts=[]
+ for(let i=0;i<bytes.length;i+=24576)parts.push(btoa(String.fromCharCode(...bytes.subarray(i,i+24576))))
+ return {version:1,format:'base64 int16 LE x,z,y mm in XR local, before correction. t in ms, [start,end) points. Camera to XR and projection matrices column-major WebXR.',step:this.step,frames:this.frames,xyz:parts.join('')}
+ }
+ static restore(raw){
+ if(raw?.version!==1||typeof raw.xyz!=='string'||raw.xyz.length>16000000||raw.xyz.length%8||!Array.isArray(raw.frames))throw Error('Unsupported depth archive')
+ const n=raw.xyz.length/8,h=new History(false,n)
+ let end=0,last=-Infinity
+ for(const f of raw.frames){
+ if(!Number.isFinite(f.t)||f.t<=last||f.start!==end||!Number.isInteger(f.end)||f.end<end||f.end>n)throw Error('Invalid time or depth range')
+ last=f.t;end=f.end
+ }
+ if(end!==n)throw Error('Incomplete depth archive')
+ const bytes=atob(raw.xyz)
+ for(let i=0;i<n*3;i++)h.data[i]=bytes.charCodeAt(i*2)|(bytes.charCodeAt(i*2+1)<<8)
+ h.frames=raw.frames;h.n=n;h.step=raw.step
+ return h
+ }
+ graphInput(){
+ // Same deterministic, bounded sample for live solving and offline replay.
+ const frames=this.frames,points=[],stride=Math.max(1,Math.ceil(this.n/48000))
+ for(const f of frames){
+ for(let i=f.start+Math.floor(stride/2);i<f.end;i+=stride)points.push(f.t,this.data[i*3],this.data[i*3+1],this.data[i*3+2])
+ }
+ return {frames:frames.map(({t,camera})=>({t,camera})),points:new Float64Array(points)}
  }
  replay(cloud,solution){
  for(const f of this.frames){
