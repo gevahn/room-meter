@@ -107,24 +107,30 @@ const Bundle=(()=>{
  })
  return tags
  }
- // Assign only approximately axial tags near a consensus boundary.
- // Markers on furniture or inclines can remain free landmarks.
+ // The label on each geometry sheet determines its plane. Free tags
+ // still constrain camera poses, never the room heading or wall offsets.
+ const roles=['Front','Rear','Left','Right','Floor','Ceiling','Left slope','Right slope','Front slope','Rear slope']
+ const role=id=>roles[id>>1]||'Tracking'
  function box(tags,ref,size){
  if(!size||size.length!==3||!size.every(v=>v>=1&&v<=25))return null
+ const walls=tags.filter(t=>t.id>=0&&t.id<12)
  const angles=[]
- for(const tag of tags){
+ for(const tag of walls){
  const n=turn(tag.normal,ref.yaw)
- if(Math.abs(n[2])>.35)continue
- const a=Math.atan2(n[1],n[0]),d=a-Math.round(a/(Math.PI/2))*Math.PI/2
+ if(tag.id>=8||Math.abs(n[2])>.35)continue
+ const expected=[Math.PI/2,-Math.PI/2,0,Math.PI][tag.id>>1]
+ const a=Math.atan2(n[1],n[0])-expected,d=Math.atan2(Math.sin(a),Math.cos(a))
  if(Math.abs(d)<.62)angles.push(d)
  }
  const yaw=ref.yaw+(angles.length?median(angles):0),anchors=[],origin=[]
  for(let k=0;k<3;k++){
  const group=[]
- for(const tag of tags){
+ for(const tag of walls){
+ const face=tag.id>>1
+ if([1,1,0,0,2,2][face]!==k)continue
  const n=turn(tag.normal,yaw)
- if(Math.abs(n[k])<.94)continue
- const side=n[k]>0?0:size[k],value=turn(sub(tag.c,ref.origin),yaw)[k]-side
+ if(n[k]*(face%2?-1:1)<.94)continue
+ const side=face%2?size[k]:0,value=turn(sub(tag.c,ref.origin),yaw)[k]-side
  if(value>.18||value+size[k]<-.18)continue
  group.push({tag,k,side,value})
  }
@@ -138,7 +144,7 @@ const Bundle=(()=>{
  origin.push(mid)
  anchors.push(...group.filter(a=>Math.abs(a.value-mid)<.29))
  }
- return {yaw,origin,anchors}
+ return anchors.length?{yaw,origin,anchors}:null
  }
  function bracket(t,start,end,count){
  const f=Math.max(0,Math.min(count-1,(t-start)*(count-1)/(end-start)))
@@ -208,7 +214,7 @@ const Bundle=(()=>{
  const knots=Array.from({length:count},(_,i)=>({t:start+i*(end-start)/(count-1),pose:Array.from(x.slice(base+6*i,base+6*i+6))}))
  const peak=Math.max(...knots.map(k=>norm(k.pose))),degrees=Math.max(...knots.map(k=>norm(k.pose.slice(3))))/deg
  if(!Number.isFinite(peak+degrees)||peak>.9||degrees>19||after.median>.025||after.rms>.065||after.rms>before.rms*1.02)return fail('Unreliable pose fit')
- const points=tags.map(tag=>({id:tag.id,point:triplet(x,tag.k),normal:rot(rotation(triplet(x,tag.k+3)),tag.normal),rotation:triplet(x,tag.k+3)}))
+ const points=tags.map(tag=>({id:tag.id,role:role(tag.id),point:triplet(x,tag.k),normal:rot(rotation(triplet(x,tag.k+3)),tag.normal),rotation:triplet(x,tag.k+3)}))
  const report={applied:peak>.008||degrees>.35,knots,peak,degrees,before,after,points,count:tags.length,revisits:repeats.length,views:images.length}
  if(tape){
  const from=ref.origin,to=mul(triplet(x,room),-1),yaw=x[room+3]
@@ -238,7 +244,7 @@ const Bundle=(()=>{
  if(!info)return null
  return {info,local:p=>[...add(turn(sub(p,info.from),info.yaw),info.to),p[3]]}
  }
- return {collect,solve,trajectory,alignment,rotation,rot}
+ return {role,collect,solve,trajectory,alignment,rotation,rot}
 })()
 if(typeof module!=='undefined')module.exports=Bundle
 

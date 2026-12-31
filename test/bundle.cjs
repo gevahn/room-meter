@@ -24,8 +24,11 @@ function trial(repeat=true,gain=1){
  return {list,size,edge,ref}
 }
 test('joint square and 6-DOF trajectory fit closes loops under tape constraints',()=>{
- const data=trial(),s=Bundle.solve(data)
- console.log('BA',s.count,s.peak,s.degrees,s.before,s.after,s.tape?.to)
+ const data=trial()
+ // Layouts are left/right, front/rear, floor/ceiling.
+ data.list=[24,25,26,27,20,21,22,23,28,29,30,31].map(i=>data.list[i])
+ const s=Bundle.solve(data)
+ assert.equal(s.points[0].role,'Front')
  assert(s.applied)
  assert(s.registration)
  assert.equal(s.registration.ids.length,12)
@@ -61,4 +64,28 @@ test('32 markers with imperfect corner rays and unconstrained interior landmarks
  assert(s.applied)
  assert(s.after.rms<s.before.rms*.35)
  assert(s.degrees>2&&s.degrees<8)
+})
+
+test('tracking tags near walls are independent of tape dimensions',()=>{
+ const data=trial()
+ // Shift each marker 6 cm inward so its plane resembles a speaker near a wall.
+ data.list.forEach((views,i)=>{
+ const k=Math.floor((i-20)/4),shift=[0,0,0]
+ shift[k]=Math.sign(views[0].point[k])*(-.06)
+ for(const v of views){v.point=add(v.point,shift);v.origin=add(v.origin,shift)}
+ })
+ const fit=Bundle.solve(data)
+ assert(fit.applied)
+ assert.equal(fit.tape,undefined)
+ assert.equal(fit.registration,undefined)
+ assert(fit.points.every(p=>p.role==='Tracking'))
+ assert.deepEqual(fit.knots,Bundle.solve({...data,size:[9,8,7]}).knots)
+})
+test('only correctly facing geometry IDs participate in mixed scans',()=>{
+ const data=trial()
+ data.list[0]=data.list[24];data.list[4]=data.list[20];data.list[8]=data.list[28]
+ data.list[2]=data.list[25] // front wall with a rear marker
+ data.list[12]=data.list[26] // slope tag cannot become a wall
+ const s=Bundle.solve(data)
+ assert.deepEqual(s.registration.ids.sort(),[0,4,8])
 })

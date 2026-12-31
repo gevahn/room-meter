@@ -50,3 +50,10 @@ test('bounded history thins whole frames and retains timing',()=>{
  assert(h.step>1&&h.n<=4096)
  for(const f of h.frames)assert.equal(h.data[3*f.start],f.t*100)
 })
+
+test('tracking IDs cannot register the scan to saved room geometry',()=>{
+ const pts=[[0,1,1],[1,0,1],[0,-1,0]]
+ const s=Drift.solve(pts.map((p,i)=>event(i+20,i*1000,...p)))
+ const size=[3,4,2.5],survey={mode:'planes',size,checks:pts.map((p,id)=>({id:id+20,position:p,gap:0,angle:0}))}
+ assert.equal(Drift.align(s,survey,size),null)
+})

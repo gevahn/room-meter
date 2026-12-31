@@ -82,7 +82,7 @@ const Drift=(()=>{
  if(survey?.mode!=='planes'||!Array.isArray(survey.checks)||!survey.size?.every((n,k)=>Math.abs(n-size[k])<.015))return null
  const pairs=[]
  for(const c of survey.checks||[]){
- if(!Array.isArray(c.position)||c.position.length!==3||!c.position.every(Number.isFinite)||c.angle>18||Math.abs(c.gap)>.1)continue
+ if(!Number.isInteger(c.id)||c.id<0||c.id>=20||!Array.isArray(c.position)||c.position.length!==3||!c.position.every(Number.isFinite)||c.angle>18||Math.abs(c.gap)>.1)continue
  const samples=solution.report.events.filter(e=>e.id===c.id).map(e=>solution.correct(e.point,e.t))
  if(samples.length)pairs.push({id:c.id,a:mean(samples),b:c.position})
  }

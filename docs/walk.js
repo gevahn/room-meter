@@ -79,7 +79,7 @@ function driftReader(gl,edge){
  const stop=()=>{worker?.terminate();worker=null;pending=null;read=null}
  const fail=()=>{stop();say('Tag camera unavailable · continuing with depth only')}
  try{
- worker=new Worker('tag-worker.js?v=1.40.0&walk=1')
+ worker=new Worker('tag-worker.js?v=1.41.0&walk=1')
  worker.onerror=fail
  worker.onmessage=({data})=>{
  if(!pending)return
@@ -96,7 +96,7 @@ function driftReader(gl,edge){
  const events=visits.events
  const ids=new Set(events.map(e=>e.id))
  const repeats=[...ids].filter(k=>events.filter(e=>e.id===k).at(-1).t-events.find(e=>e.id===k).t>4000).length
- say('#'+id+(locked?' ✓':' · hold steady')+' · '+ids.size+' tags · '+repeats+' revisited'+(repeats<2?' (need 2)':''))
+ say(Bundle.role(id)+' #'+id+(locked?' ✓':' · hold steady')+' · '+ids.size+' tags · '+repeats+' revisited'+(repeats<2?' (need 2)':''))
  }
  }
  say('Pause at a tag, then revisit it before Review')
@@ -122,13 +122,13 @@ function describeDrift(d){
  const cm=v=>Math.round(v*100)+' cm'
  const b=d.bundle
  if(b?.applied){
- const tape=b.tape?b.tape.checks.length+' boundary tags used. ':''
- const registration=d.registration?'Aligned with '+d.registration.ids.length+' tags.':'No absolute room alignment.'
+ const tape=b.tape?b.tape.checks.length+' labeled boundary tags used. ':d.tapeSize?'No labeled boundary tags used. ':''
+ const registration=d.registration?'Aligned with '+d.registration.ids.length+' geometry tags.':d.mic?'Aligned at the mic.':'Tracking correction only.'
  return '6-DOF · '+b.count+' tags · '+b.views+' views · peak correction '+cm(b.peak)+' / '+b.degrees.toFixed(1)+'°. Corner ray RMS '+(b.before.rms*1000).toFixed(1)+' → '+(b.after.rms*1000).toFixed(1)+' mm. '+tape+registration
  }
  const note=d.applied?'Tag mismatch '+cm(d.before)+' → '+cm(d.after)+' · peak shift '+cm(d.peak)+'.':
  !d.loops.length?'No usable tag revisits. Cloud unchanged.':d.peak<.02?'Shift below 2 cm. Cloud unchanged.':'Inconsistent or large offsets. Cloud unchanged.'
- return (b?.reason?b.reason+'. ':'')+(d.tapeSize&&!d.registration?'Tape box not registered. ':'')+(d.applied?'Translation only · ':'')+d.loops.length+' tag revisit'+(d.loops.length===1?'':'s')+' · '+note+(d.rejected?' Rejected '+d.rejected+' outliers.':'')+(d.registration?' Aligned to '+d.registration.ids.length+' tape boundary or survey tags.':d.requested?' Survey alignment unavailable. Check the room outline.':'')
+ return (b?.reason?b.reason+'. ':'')+(d.tapeSize&&!d.mic&&!d.registration?'Tape box not registered. ':'')+(d.applied?'Translation only · ':'')+d.loops.length+' tag revisit'+(d.loops.length===1?'':'s')+' · '+note+(d.rejected?' Rejected '+d.rejected+' outliers.':'')+(d.registration?' Aligned to '+d.registration.ids.length+' tape boundary or survey tags.':d.requested?' Survey alignment unavailable. Check the room outline.':'')
 }
 function map(points,ref,view,pins){
  const c=$('liveMap').getContext('2d'),r=Walk.rotate(ref.origin,ref.yaw)
@@ -168,7 +168,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.40.0')
+ worker=new Worker('live-fit.js?v=1.41.0')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
@@ -283,7 +283,7 @@ $('walkGo').onclick=async()=>{
  finalize(report)
  }
  try{
- solver=new Worker('bundle-worker.js?v=1.40.0')
+ solver=new Worker('bundle-worker.js?v=1.41.0')
  solver.onmessage=e=>complete(e.data)
  solver.onerror=()=>complete({reason:'Pose solver unavailable'})
  solver.postMessage({list:reader.list,edge:tagEdge,ref,size:tapeSize})
@@ -298,11 +298,11 @@ $('walkGo').onclick=async()=>{
  Object.assign(solution,Bundle.trajectory(bundle,ref))
  solution.report.applied=true
  }
- const requested=$('registerTags').checked&&reader.visits.events.length>0
+ const requested=!anchored&&$('registerTags').checked&&reader.visits.events.some(e=>e.id<20)
  if(requested)alignment=Drift.align(solution,state.tagSurvey,state.g.size)
  if(tapeSize?.some((v,i)=>Math.abs(v-state.g.size[i])>.015))alignment=null
  if(bundle?.registration&&!anchored&&!alignment)alignment=Bundle.alignment(bundle.registration)
- drift={...solution.report,bundle,tapeSize,observations:reader.list,requested,registration:alignment?.info,edge:tagEdge,step:history.step}
+ drift={...solution.report,mic:anchored,bundle,tapeSize,observations:reader.list,requested,registration:alignment?.info,edge:tagEdge,step:history.step}
  if(solution.report.applied){
  const rebuilt=new Walk.Cloud()
  history.replay(rebuilt,solution)
