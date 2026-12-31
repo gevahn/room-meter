@@ -72,25 +72,32 @@ function sampler(gl,session,cols=Walk.cols,rows=Walk.rows){
  }
 }
 window.roomCameraSampler=sampler
-function driftReader(gl,edge){
+function driftReader(gl,edge,log){
  const list=[],visits=new Drift.Visits(),status=$('driftStatus')
  let worker,read,pending,last=-Infinity,missing=0
  const say=text=>{status.textContent=text}
  const stop=()=>{worker?.terminate();worker=null;pending=null;read=null}
- const fail=()=>{stop();say('Tag camera unavailable · continuing with depth only')}
+ const fail=()=>{log.events.push({t:performance.now(),camera:'unavailable'});stop();say('Tag camera unavailable · continuing with depth only')}
  try{
- worker=new Worker('tag-worker.js?v=1.43.0&walk=1')
+ worker=new Worker('tag-worker.js?v=1.44.0&walk=1')
  worker.onerror=fail
  worker.onmessage=({data})=>{
  if(!pending)return
- const {view,t,w,h}=pending;pending=null
- for(const {id,corners} of data){
+ const {view,t,w,h,source}=pending;pending=null
+ if(!data.length)log.events.push({t,detected:0})
+ for(const {id,corners,hammingDistance,reason} of data){
+ const record={t,id,corners:corners.map(({x,y})=>[x,y]),w,h,source,hammingDistance,reason,projection:view.projectionMatrix,camera:view.transform.matrix}
+ log.detections.push(record)
+ if(reason)continue
  const obs=TagRoom.locate(corners,w,h,view,edge,true)
- if(!obs)continue
+ if(!obs){record.reason="invalid projection, range or shape";continue}
  const p=obs.point
  obs.pixels=Math.min(...corners.map(({x,y},i)=>Math.hypot(x-corners[(i+1)%4].x,y-corners[(i+1)%4].y)))
  obs.confidence=Math.min(1,obs.pixels/60,1.65/TagRoom.dist(p,obs.origin))**2
- Bundle.collect(list,id,t,obs)
+ record.confidence=obs.confidence
+ record.accepted=Bundle.collect(list,id,t,obs)
+ if(!record.accepted)record.reason='redundant or invalid pose'
+ else if(obs.confidence<.24)record.reason='tracking only, low confidence'
  if(obs.confidence<.24){say('Tracking #'+id+' · move closer for a lock');continue}
  visits.see(id,t,p)
  const locked=visits.last.get(id).locked
@@ -113,7 +120,7 @@ function driftReader(gl,edge){
  const data=read.get(view)
  if(!data){if(++missing>=12)fail();return}
  missing=0
- pending={t,w,h,view:{transform:{matrix:Array.from(view.transform.matrix)},projectionMatrix:Array.from(view.projectionMatrix)}}
+ pending={t,w,h,source:[view.camera.width,view.camera.height],view:{transform:{matrix:Array.from(view.transform.matrix)},projectionMatrix:Array.from(view.projectionMatrix)}}
  worker.postMessage({width:w,height:h,data},[data.buffer])
  }catch{fail()}
  }
@@ -155,7 +162,9 @@ $('walkGo').onclick=async()=>{
  if(constrained&&!tapeSize)return
  let solving=false,solver=null
  if(useTags&&!tagEdge)return
- let reader,history,wallTime,pinTimes=[]
+ let reader,history,wallTime,pinTimes=[],diag,anchorView
+ const motion=$('motionLog').checked,originEvents=[]
+ function stopMotion(){if(diag)window.removeEventListener('devicemotion',diag.sensor)}
  $('driftStatus').hidden=!useTags
  $('walkStart').close();notice('')
  const anchored=$('anchorMic').checked
@@ -169,7 +178,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.43.0')
+ worker=new Worker('live-fit.js?v=1.44.0')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
@@ -211,6 +220,8 @@ $('walkGo').onclick=async()=>{
  })
  }
  function reset(){
+ stopMotion();diag=anchorView=null
+ for(let i=5;i<11;i++)$('object').options[i].textContent='Anchor '+String.fromCharCode(60+i)
  stopWorker();reader?.stop();reader=history=null
  $('driftStatus').textContent=''
  dots.clearRect(0,0,360,560)
@@ -229,7 +240,7 @@ $('walkGo').onclick=async()=>{
  domOverlay:{root:$('walkXR')},depthSensing:{usagePreference:['cpu-optimized'],dataFormatPreference:['luminance-alpha','float32'],matchDepthView:true}
  })
  session.addEventListener('end',()=>{
- ended=true;solver?.terminate();reader?.stop();reader=history=null;stopWorker();$('walkXR').hidden=true
+ stopMotion();ended=true;solver?.terminate();reader?.stop();reader=history=null;stopWorker();$('walkXR').hidden=true
  for(const id of ['front','again','finish','pin','walkExit'])$(id).onclick=null
  cloud=null;colors=null;$('coverage').replaceChildren();dots.clearRect(0,0,360,560)
  if(done)review(done,pins,want)
@@ -246,7 +257,9 @@ $('walkGo').onclick=async()=>{
  $('again').onclick=reset
  $('front').onclick=()=>{
  if(!head)return
- history=new Drift.History(useTags&&want);if(useTags)reader=driftReader(gl,tagEdge)
+ diag=ScanLog.create(motion,originEvents.slice())
+ if(motion)window.addEventListener('devicemotion',diag.sensor)
+ history=new Drift.History(useTags&&want);if(useTags)reader=driftReader(gl,tagEdge,diag.log)
  ref=head;survey=new Walk.Survey(ref,state.g.size,anchored?state.g.points[3]:null);if(!anchored)startWorker();lastDepth=performance.now()
  $('front').hidden=true;$('again').hidden=$('finish').hidden=$('markers').hidden=$('radar').hidden=false
  $('finish').disabled=$('pin').disabled=true
@@ -269,11 +282,18 @@ $('walkGo').onclick=async()=>{
  $('object').selectedIndex=0;focus=-1;advice=null;refresh();return
  }
  if(!target)return
+ if(i>=5){
+ const id=String.fromCharCode(60+i)
+ diag.log.anchors.push({id,t:latest,point:target,...anchorView})
+ $('object').options[i].textContent='Anchor '+id+' · '+diag.log.anchors.filter(a=>a.id===id).length+' saved'
+ return
+ }
  pins[i]=target;pinTimes[i]=latest;$('object').options[i].textContent=labels[i]+' ✓'
  $('object').selectedIndex=(i+1)%4
  }
  $('finish').onclick=()=>{
  if(!ref||solving)return
+ stopMotion()
  if(!reader)return finalize(null)
  solving=true;stopWorker();reader.stop()
  $('finish').disabled=$('again').disabled=$('pin').disabled=true
@@ -284,7 +304,7 @@ $('walkGo').onclick=async()=>{
  finalize(report)
  }
  try{
- solver=new Worker('bundle-worker.js?v=1.43.0')
+ solver=new Worker('bundle-worker.js?v=1.44.0')
  solver.onmessage=e=>complete(e.data)
  solver.onerror=()=>complete({reason:'Pose solver unavailable'})
  const graph=history.graphInput()
@@ -294,7 +314,10 @@ $('walkGo').onclick=async()=>{
  function finalize(bundle){
  if(ended||!ref)return
  let alignment=null,drift=null
- const replay={depth:history.archive(),pins,pinTimes,front,wallTime}
+ const replay={depth:history.archive(),diagnostics:diag.log,pins,pinTimes,front,wallTime}
+ for(const hit of diag.log.detections)if(hit.accepted&&!reader?.list[hit.id]?.some(v=>v.t===hit.t)){
+ hit.accepted=false;hit.reason='replaced by later observation at view limit'
+ }
  if(reader){
  const solution=Drift.solve(reader.visits.events)
  if(bundle?.applied){
@@ -344,7 +367,7 @@ $('walkGo').onclick=async()=>{
  }
  done=result;session.end()
  }
- space.addEventListener?.('reset',()=>{if(solving)return;reset();setHint('Tracking origin changed. Set front again to restart.')})
+ space.addEventListener?.('reset',e=>{if(solving)return;originEvents.push({t:e.timeStamp,reset:true,transform:e.transform?Array.from(e.transform.matrix):null});reset();setHint('Tracking origin changed. Set front again to restart.')})
  function frame(t,f){
  if(ended)return
  gl.bindFramebuffer(gl.FRAMEBUFFER,session.renderState.baseLayer.framebuffer)
@@ -352,6 +375,7 @@ $('walkGo').onclick=async()=>{
  try{
  const pose=f.getViewerPose(space),view=pose?.views[0]
  if(solving)return
+ diag?.pose(t,view,pose?.emulatedPosition)
  if(!view||pose.emulatedPosition){
  dots.clearRect(0,0,360,560)
  wall=target=head=null;$('front').disabled=$('pin').disabled=true
@@ -366,7 +390,8 @@ $('walkGo').onclick=async()=>{
  latest=t
  dots.clearRect(0,0,360,560)
  reader?.frame(view,t,session)
- const depth=f.getDepthInformation(view)
+ const depth=f.getDepthInformation(view),readTime=performance.now()
+ if(!depth)diag.depth(t,null,session,null,readTime)
  target=wall=null
  survey.sample(view,depth)
  const marking=$('object').selectedIndex===4
@@ -379,7 +404,10 @@ $('walkGo').onclick=async()=>{
  }
  let pixels
  if(colors)try{pixels=colors(view)}catch{colors=null}
- history?.begin(t,view)
+ history.begin(t,view)
+ anchorView={camera:Array.from(view.transform.matrix),projection:Array.from(view.projectionMatrix),uv:[.5,.5],meters:d}
+ if(history.record)history.current.grid=new Float32Array(cols*rows)
+ diag.depth(t,depth,session,history.record?history.current:null,readTime)
  try{if(cloud.sample(view,depth,pixels,dots,history)>25)lastDepth=t}finally{pixels?.fill(0)}
  }
  const aim=marking?wall:target
@@ -389,7 +417,8 @@ $('walkGo').onclick=async()=>{
  const removed=cloud.pruned+cloud.merged+cloud.recycled
  $('count').textContent=cloud.size.toLocaleString()+' points'+(removed?' · '+removed.toLocaleString()+' freed':'')}
  if(!anchored&&t-calc>1400){estimate();calc=t}
- if(marking)setHint(wall?'Tap Mark to set the front wall here.':'Aim beside the screen on the same wall. Wait for a green crosshair.')
+ if($('object').selectedIndex>=5)setHint('Mark the same fixed point on each pass. Every tap adds a reading.')
+ else if(marking)setHint(wall?'Tap Mark to set the front wall here.':'Aim beside the screen on the same wall. Wait for a green crosshair.')
  else if(t-lastDepth>2500)setHint('No depth. Move sideways while looking at a lit, textured edge.')
  else if(anchored)setHint('Point cloud only · Teal depth · Blue view only')
  else if(!front&&!fit?.sides[2]&&advice.maps[2][4]>=1)setHint('Blank screen? Choose Front wall beside screen below.')
@@ -544,7 +573,8 @@ function review(model,pins,want){
  scale:size.map((v,i)=>v/detected[i]),review:structuredClone(draft),colors:colors.slice(),materials:mats.slice(),
  reviewedMm:model.points.map(p=>[Math.round(p[0]*1000),Math.round(p[1]*1000),Math.round(p[2]*1000)])}
  }
- $('scanStatus').textContent=''
+ const log=model.capture.replay.diagnostics
+ $('scanStatus').textContent=log.poses.length.toLocaleString()+' poses · '+log.anchors.length+' anchor marks · '+log.motion.length.toLocaleString()+' motion samples · '+log.native.length+' native depth grids'
  $('shareScan').onclick=()=>FullExport.send(true,snapshot(),$('scanStatus'))
  $('saveScan').onclick=()=>FullExport.send(false,snapshot(),$('scanStatus'))
  $('reject').onclick=()=>modal.close()

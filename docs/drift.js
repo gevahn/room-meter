@@ -124,7 +124,7 @@ const Drift=(()=>{
  }
  begin(t,view){
  if(this.index++%this.step){this.record=false;return}
- if(this.n+1024>this.max){
+ if(this.n+1024>this.max||this.frames.length>=2000){
  let end=0
  this.frames=this.frames.filter((f,i)=>{
  if(i%2)return false
@@ -146,6 +146,12 @@ const Drift=(()=>{
 
  // Raw, pre-correction XYZ. Frame ranges are point indices, end exclusive.
  archive(){
+ // XYZ is exactly reproducible from the grid, camera and projection.
+ // Avoid sending both representations over email.
+ if(this.frames.length&&this.frames.every(f=>f.grid)){
+ const frames=this.frames.map(({grid,...f})=>({...f,meters:btoa(String.fromCharCode(...new Uint8Array(grid.buffer)))}))
+ return {version:2,cols:36,rows:28,step:this.step,frames,format:'meters = base64 Float32 LE unfiltered depth at normalized view pixel centers (i+.5)/36, (j+.5)/28. Row-major. t in ms, [start,end) XYZ point range after filtering. Column-major camera-to-XR and projection matrices.'}
+ }
  const bytes=new Uint8Array(this.n*6),out=new DataView(bytes.buffer)
  for(let i=0;i<this.n*3;i++)out.setInt16(i*2,this.data[i],true)
  const parts=[]
@@ -153,6 +159,25 @@ const Drift=(()=>{
  return {version:1,format:'base64 int16 LE x,z,y mm in XR local, before correction. t in ms, [start,end) points. Camera to XR and projection matrices column-major WebXR.',step:this.step,frames:this.frames,xyz:parts.join('')}
  }
  static restore(raw){
+ if(raw?.version===2){
+ if(raw.cols!==36||raw.rows!==28||!Array.isArray(raw.frames)||raw.frames.length>2000)throw Error('Invalid depth grid')
+ const walk=typeof module!=='undefined'?require('./cloud'):Walk
+ const h=new History(false)
+ h.step=raw.step
+ for(const {meters,...f} of raw.frames){
+ if(!Number.isFinite(f.t)||f.t<=(h.frames.at(-1)?.t??-Infinity)||f.start!==h.n||meters.length!==5376||f.camera.length!==16||f.projection.length!==16)throw Error('Invalid depth frame')
+ const grid=new Float32Array(Uint8Array.from(atob(meters),c=>c.charCodeAt(0)).buffer)
+ const view={transform:{matrix:f.camera},projectionMatrix:f.projection}
+ h.current={...f,grid};h.record=true
+ h.frames.push(h.current)
+ for(let i=0;i<grid.length;i++){
+ const d=grid[i]
+ if(d>.28&&d<9)h.push(walk.point(view,(i%36+.5)/36,(Math.floor(i/36)+.5)/28,d))
+ }
+ if(h.n!==f.end)throw Error('Depth projection mismatch')
+ }
+ return h
+ }
  if(raw?.version!==1||typeof raw.xyz!=='string'||raw.xyz.length>16000000||raw.xyz.length%8||!Array.isArray(raw.frames))throw Error('Unsupported depth archive')
  const n=raw.xyz.length/8,h=new History(false,n)
  let end=0,last=-Infinity

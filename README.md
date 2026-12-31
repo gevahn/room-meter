@@ -112,6 +112,14 @@ The optional -x952 PDFs compensate for a standard 96 mm marker printing 95.2 mm 
 
 ### Offline replay
 
-From v1.43, Full export and Share include pre-merge XYZ samples, frame times, camera transforms, projections and original marks under fullExport.scan.replay. The history thins whole frames to fit two million points (up to 16 MB base64 plus metadata). These files contain private room geometry and the camera path. No camera images are retained. On older scans the merged cloud lacks the timestamps required to replay depth.
+From v1.43, Full export and Share include pre-merge XYZ samples, frame times, camera transforms, projections and original marks under fullExport.scan.replay. The history thins whole frames to fit two million points or 2,000 frames. These files contain private room geometry and the camera path. No camera images are retained. On older scans the merged cloud lacks the timestamps required to replay depth.
 
-Run node replay.cjs scan.json corrected.ply to run the current solver and write geometry in XR local meters with height last. Use node replay.cjs scan.json original.ply --raw for the same retained samples without correction. Omit the PLY path for diagnostics only. Existing files are protected. Replay omits colors, room cropping and manual edits. Open project restores the saved result.
+Run node replay.cjs scan.json.gz corrected.ply to run the current solver and write geometry in XR local meters with height last. Use node replay.cjs scan.json.gz original.ply --raw for the same retained samples without correction. Omit the PLY path for diagnostics only. Existing files are protected. Replay omits colors, room cropping and manual edits. Open project restores the saved result.
+
+### Diagnostic capture from v1.44
+
+The browser and replay.cjs accept JSON, gzip JSON and gzip wrapped as base64 text for Android sharing. Share and Full export compress locally. Attachment size varies with duration, depth complexity and saved measurements. The files contain private geometry, motion and device paths.
+
+Use the Mark selector to choose Anchor A through F. Aim at the exact same stationary feature on different passes and tap Mark each time. Offline replay reports the 3D separation before and after correction relative to the first mark. These independent checks do not pull the solution toward the marks.
+
+Under fullExport.scan.replay, depth version 2 stores unfiltered 36 × 28 Float32 meter grids before projection instead of duplicating XYZ. The browser's CPU depth buffers are also sampled as native-resolution keyframes with a 5 MiB raw budget. Diagnostics include XR poses at callback rate, projection changes, interruptions, reference resets, optional DeviceMotion readings and decoded tag candidates with pixel corners in detector dimensions. No image is retained for undecodable tags. Detector frames contain no image bytes in the export. A reset restarts mapping and records a reset event for the new walk. All times use milliseconds. Depth read time is separate from the XR frame time. A missing hardware timestamp remains null. See the WebXR depth interface (https://immersive-web.github.io/depth-sensing/) and DeviceMotionEvent (https://developer.mozilla.org/en-US/docs/Web/API/DeviceMotionEvent).

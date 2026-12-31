@@ -16,13 +16,27 @@ function replay(scan,raw=false){
  }
  h.replay(cloud,solution)
  const pins=r.pins.map((p,i)=>solution.correct(p,r.pinTimes[i])),front=solution.correct(r.front,r.wallTime)
- return {cloud,summary:{mode,frames:h.frames.length,samples:h.n,voxels:cloud.size,graph:fit?.graph,reason:fit?.reason,peak:fit?.peak,degrees:fit?.degrees,pins,front}}
+ const anchors=(r.diagnostics?.anchors||[]).map(a=>({...a,corrected:solution.correct(a.point,a.t)}))
+ const checks=anchors.flatMap((a,i)=>{
+ const first=anchors.find(b=>b.id===a.id)
+ if(first===a)return []
+ const distance=key=>Math.hypot(...a[key].map((x,k)=>x-first[key][k]))
+ return [{id:a.id,t:a.t,before:distance('point'),after:distance('corrected')}]
+ })
+ return {cloud,summary:{mode,checks,frames:h.frames.length,samples:h.n,voxels:cloud.size,graph:fit?.graph,reason:fit?.reason,peak:fit?.peak,degrees:fit?.degrees,pins,front}}
+}
+function read(bytes){
+ const header='RoomMeter gzip base64 v1\n'
+ if(bytes.subarray(0,header.length).toString()===header)bytes=Buffer.from(bytes.subarray(header.length).toString(),'base64')
+ if(bytes[0]===31&&bytes[1]===139)bytes=require('node:zlib').gunzipSync(bytes,{maxOutputLength:256*1024*1024})
+ return JSON.parse(bytes.toString())
 }
 module.exports=replay
+module.exports.read=read
 if(require.main===module){
  const args=process.argv.slice(2),[input,output]=args.filter(x=>x!=='--raw')
  if(!input)throw Error('Usage: node replay.cjs scan.json [cloud.ply] [--raw]')
- const {cloud,summary}=replay(JSON.parse(fs.readFileSync(input,'utf8')).fullExport?.scan,args.includes('--raw'))
+ const {cloud,summary}=replay(read(fs.readFileSync(input)).fullExport?.scan,args.includes('--raw'))
  if(output){
  const lines=['ply','format ascii 1.0','element vertex '+cloud.size,'property float x','property float y','property float z','property int hits','end_header']
  for(let i=0;i<cloud.size;i++)lines.push(cloud.xyz.slice(i*3,i*3+3).join(' ')+' '+cloud.hits[i])

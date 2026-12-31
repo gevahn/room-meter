@@ -37,18 +37,43 @@ const FullExport=(()=>{
  a.href=URL.createObjectURL(file);a.download=file.name;a.click()
  setTimeout(()=>URL.revokeObjectURL(a.href),60000)
  }
+ const header='RoomMeter gzip base64 v1\n'
+ async function unpack(file){
+ let blob=file
+ const start=new Uint8Array(await file.slice(0,header.length).arrayBuffer())
+ if(new TextDecoder().decode(start)===header){
+ const bytes=atob(await file.slice(header.length).text())
+ blob=new Blob([Uint8Array.from(bytes,c=>c.charCodeAt(0))])
+ }else if(start[0]!==31||start[1]!==139)return JSON.parse(await file.text())
+ const stream=blob.stream().pipeThrough(new DecompressionStream('gzip'))
+ const reader=stream.getReader(),parts=[]
+ let size=0
+ while(true){
+ const {done,value}=await reader.read()
+ if(done)break
+ if((size+=value.length)>256*1024*1024){await reader.cancel();throw Error('Project too large')}
+ parts.push(value)
+ }
+ return JSON.parse(await new Blob(parts).text())
+ }
  async function send(share,scan=current?.scan,status=$('shareStatus')){
  try{
+ status.textContent='Compressing export…'
  const body=JSON.stringify({...state,scanId:undefined,fullExport:{version:document.title,created:new Date().toISOString(),scan:scan||null}})
  const name='RoomMeter-full-'+new Date().toISOString().replace(/[:.]/g,'-')
- const file=new File([body],name+'.json',{type:'application/json'})
+ const zipped=typeof CompressionStream!=='undefined'
+ const blob=zipped?await new Response(new Blob([body]).stream().pipeThrough(new CompressionStream('gzip'))).blob():new Blob([body])
+ const file=new File([blob],name+(zipped?'.json.gz':'.json'),{type:zipped?'application/gzip':'application/json'})
+ const size=f=>(f.size/1e6).toFixed(2)+' MB'
+ status.textContent=size(file)+' · '+(zipped?'gzip':'JSON')
  if(share&&navigator.share&&navigator.canShare){
  // Some Android share sheets allow plain text attachments but reject JSON.
- for(const f of [file,new File([file],name+'.txt',{type:'text/plain'})]){
+ for(let attempt=0;attempt<2;attempt++){
+ const f=!attempt?file:new File(zipped?[header,ScanLog.encode(new Uint8Array(await blob.arrayBuffer()))]:[body],name+'.txt',{type:'text/plain'})
  const payload={files:[f]}
  try{
  if(!navigator.canShare(payload))continue
- await navigator.share(payload);status.textContent='Shared '+f.name;return}
+ await navigator.share(payload);status.textContent='Shared '+f.name+' · '+size(f);return}
  catch(e){if(e.name==='AbortError'){status.textContent='Sharing canceled.';return}}
  }
  }
@@ -70,5 +95,5 @@ const FullExport=(()=>{
  $('share').onclick=()=>send(true)
  $('save').onclick=()=>send(false)
  load()
- return {retain,send}
+ return {retain,send,unpack}
 })()

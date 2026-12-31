@@ -198,7 +198,7 @@ function validGeometry(g){return !Room.checkSlopes(g)&&g.size.length===3&&g.size
 $('open').onchange=async e=>{
  const f=e.target.files[0];if(!f)return
  try{
- const s=JSON.parse(await f.text())
+ const s=await FullExport.unpack(f)
  if(!validGeometry(s.g)||![6,10].includes(s.colors.length)||!s.colors.every(c=>/^#[a-f0-9]{6}$/i.test(c))||s.materials.length!==s.colors.length||!s.materials.every(n=>Number.isInteger(n)&&materials[n])||!Array.isArray(s.cal)||typeof s.calName!=='string'||!s.takes.every(t=>validGeometry(t.g)&&typeof t.name==='string'&&t.channels.length===3&&t.channels.every(c=>c.length===7&&c.every(b=>b.e.length===400&&b.e.every(Number.isFinite)&&Number.isFinite(b.level)&&Number.isFinite(b.late)&&Number.isFinite(b.tail)))&&Array.isArray(t.snr)&&Number.isFinite(t.ppm)))throw Error()
  const scan=s.fullExport?.scan
  if(scan&&(!Array.isArray(scan.cloud)||scan.cloud.length>250000||!scan.cloud.every(p=>Array.isArray(p)&&p.length===5&&p.every(Number.isFinite))))throw Error()

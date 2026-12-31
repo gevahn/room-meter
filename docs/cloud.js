@@ -159,7 +159,8 @@ class Cloud{
  this.frame++;this.prune()
  let count=0
  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
- const u=(i+.5)/cols,v=(j+.5)/rows,d=depth.getDepthInMeters(u,v)
+ const u=(i+.5)/cols,v=(j+.5)/rows,d=Math.fround(depth.getDepthInMeters(u,v))
+ if(history?.record&&history.current.grid)history.current.grid[j*cols+i]=d
  if(!(d>.28&&d<9))continue
  const k=(j*cols+i)*4
  const rgb=pixels?(pixels[k]<<16)|(pixels[k+1]<<8)|pixels[k+2]:null
