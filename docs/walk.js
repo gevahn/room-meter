@@ -8,7 +8,15 @@ $('anchorMic').onchange=()=>{
  $('anchorInfo').hidden=!$('anchorMic').checked
  $('anchorInfo').textContent='Start at the modeled mic instead of the room center. Hold the phone '+state.g.points[3].join(' / ')+' m from left wall, front wall and floor. Face straight forward. Room '+state.g.size.join(' × ')+' m. Check these values before starting.'
 }
-$('walk').onclick=()=>{$('anchorMic').onchange();$('walkStart').showModal()}
+$('driftTags').onchange=()=>{$('driftInfo').hidden=!$('driftTags').checked}
+$('walk').onclick=()=>{
+ const survey=state.tagSurvey
+ const valid=survey?.mode==='planes'&&survey.checks?.length>=3&&survey.size.every((n,k)=>Math.abs(n-state.g.size[k])<.015)
+ $('registerLabel').hidden=!valid;$('registerTags').checked=!!valid
+ $('registerInfo').textContent=valid?'Use at least three spread-out tags in their original positions. Uncheck if you moved them.':'A tape survey is optional. Revisit fixed tags during this walk to correct drift.'
+ $('driftWidth').value=survey?.edge?+(survey.edge*1000).toFixed(1):96
+ $('anchorMic').onchange();$('driftTags').onchange();$('walkStart').showModal()
+}
 $('walkBack').onclick=()=>$('walkStart').close()
 $('walkXR').addEventListener('beforexrselect',e=>e.preventDefault())
 // Draw the opaque XR camera texture to a tiny framebuffer. No camera frame,
@@ -46,6 +54,54 @@ function sampler(gl,session,cols=Walk.cols,rows=Walk.rows){
  }
 }
 window.roomCameraSampler=sampler
+function driftReader(gl,edge){
+ const visits=new Drift.Visits(),status=$('driftStatus')
+ let worker,read,pending,last=-Infinity,missing=0,loops=0
+ const say=text=>{status.textContent=text}
+ const stop=()=>{worker?.terminate();worker=null;pending=null;read=null}
+ const fail=()=>{stop();say('Tag camera unavailable · continuing with depth only')}
+ try{
+ worker=new Worker('tag-worker.js?v=1.39.0')
+ worker.onerror=fail
+ worker.onmessage=({data})=>{
+ if(!pending)return
+ const {view,t,w,h}=pending;pending=null
+ for(const {id,corners} of data){
+ const p=TagRoom.locate(corners,w,h,view,edge)
+ if(!p)continue
+ const origin=[0,2,1].map(k=>view.transform.matrix[12+k])
+ if(TagRoom.dist(p,origin)>1.65){say('Move closer to #'+id);continue}
+ if(visits.see(id,t,p))loops=Drift.solve(visits.events).report.loops.length
+ const locked=visits.last.get(id).locked
+ const events=visits.events
+ say('#'+id+(locked?' ✓':' · hold steady')+' · '+new Set(events.map(e=>e.id)).size+' tags · '+loops+' revisit'+(loops===1?'':'s'))
+ }
+ }
+ say('Pause at a tag, then revisit it before Review')
+ }catch{fail()}
+ function frame(view,t,session){
+ if(!worker||pending||t-last<220)return
+ last=t
+ try{
+ if(!view.camera){if(++missing>=12)fail();return}
+ const k=800/Math.max(view.camera.width,view.camera.height)
+ const w=Math.round(view.camera.width*k),h=Math.round(view.camera.height*k)
+ if(!read||read.w!==w||read.h!==h)read={w,h,get:sampler(gl,session,w,h)}
+ const data=read.get(view)
+ if(!data){if(++missing>=12)fail();return}
+ missing=0
+ pending={t,w,h,view:{transform:{matrix:Array.from(view.transform.matrix)},projectionMatrix:Array.from(view.projectionMatrix)}}
+ worker.postMessage({width:w,height:h,data},[data.buffer])
+ }catch{fail()}
+ }
+ return {visits,frame,stop}
+}
+function describeDrift(d){
+ const cm=v=>Math.round(v*100)+' cm'
+ const note=d.applied?'Tag mismatch '+cm(d.before)+' → '+cm(d.after)+' · peak shift '+cm(d.peak)+'.':
+ !d.loops.length?'No usable tag revisits. Cloud unchanged.':d.peak<.02?'Shift below 2 cm. Cloud unchanged.':'Inconsistent or large offsets. Cloud unchanged.'
+ return d.loops.length+' tag revisit'+(d.loops.length===1?'':'s')+' · '+note+(d.rejected?' Rejected '+d.rejected+' outliers.':'')+(d.registration?' Aligned to '+d.registration.ids.length+' tape survey tags.':d.requested?' Survey alignment unavailable. Check the room outline.':'')
+}
 function map(points,ref,view,pins){
  const c=$('liveMap').getContext('2d'),r=Walk.rotate(ref.origin,ref.yaw)
  c.clearRect(0,0,420,300)
@@ -65,6 +121,10 @@ function map(points,ref,view,pins){
 
 }
 $('walkGo').onclick=async()=>{
+ const useTags=$('driftTags').checked,tagEdge=+$('driftWidth').value/1000
+ if(useTags&&!$('driftWidth').reportValidity())return
+ let reader,history,wallTime,pinTimes=[]
+ $('driftStatus').hidden=!useTags
  $('walkStart').close();notice('')
  const anchored=$('anchorMic').checked
  $('object').options[4].disabled=anchored
@@ -77,7 +137,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.38.0')
+ worker=new Worker('live-fit.js?v=1.39.0')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
@@ -119,7 +179,8 @@ $('walkGo').onclick=async()=>{
  })
  }
  function reset(){
- stopWorker()
+ stopWorker();reader?.stop();reader=history=null
+ $('driftStatus').textContent=''
  dots.clearRect(0,0,360,560)
  ;['Left speaker','Center speaker','Right speaker','Mic position'].forEach((label,i)=>$('object').options[i].textContent=label)
  front=wall=survey=null;$('object').options[4].textContent='Front wall beside screen'
@@ -132,11 +193,11 @@ $('walkGo').onclick=async()=>{
  try{
  if(!navigator.xr)throw Error()
  session=await navigator.xr.requestSession('immersive-ar',{
- requiredFeatures:['depth-sensing','dom-overlay'],optionalFeatures:want?['camera-access']:[],
+ requiredFeatures:['depth-sensing','dom-overlay'],optionalFeatures:want||useTags?['camera-access']:[],
  domOverlay:{root:$('walkXR')},depthSensing:{usagePreference:['cpu-optimized'],dataFormatPreference:['luminance-alpha','float32'],matchDepthView:true}
  })
  session.addEventListener('end',()=>{
- ended=true;stopWorker();$('walkXR').hidden=true
+ ended=true;reader?.stop();reader=history=null;stopWorker();$('walkXR').hidden=true
  for(const id of ['front','again','finish','pin','walkExit'])$(id).onclick=null
  cloud=null;colors=null;$('coverage').replaceChildren();dots.clearRect(0,0,360,560)
  if(done)review(done,pins,want)
@@ -152,6 +213,7 @@ $('walkGo').onclick=async()=>{
  $('again').onclick=reset
  $('front').onclick=()=>{
  if(!head)return
+ if(useTags){reader=driftReader(gl,tagEdge);history=new Drift.History(want)}
  ref=head;survey=new Walk.Survey(ref,state.g.size,anchored?state.g.points[3]:null);if(!anchored)startWorker();lastDepth=performance.now()
  $('front').hidden=true;$('again').hidden=$('finish').hidden=$('markers').hidden=$('radar').hidden=false
  $('finish').disabled=$('pin').disabled=true
@@ -169,18 +231,42 @@ $('walkGo').onclick=async()=>{
  const i=$('object').selectedIndex
  if(i===4){
  if(!wall)return
- front=wall;stopWorker();startWorker();calc=0
+ front=wall;wallTime=latest;stopWorker();startWorker();calc=0
  $('object').options[4].textContent='Front wall marked ✓'
  $('object').selectedIndex=0;focus=-1;advice=null;refresh();return
  }
  if(!target)return
- pins[i]=target;$('object').options[i].textContent=labels[i]+' ✓'
+ pins[i]=target;pinTimes[i]=latest;$('object').options[i].textContent=labels[i]+' ✓'
  $('object').selectedIndex=(i+1)%4
  }
  $('finish').onclick=()=>{
  if(!ref)return
+ let alignment=null,drift=null
+ if(reader){
+ const solution=Drift.solve(reader.visits.events)
+ const requested=$('registerTags').checked&&reader.visits.events.length>0
+ if(requested)alignment=Drift.align(solution,state.tagSurvey,state.g.size)
+ drift={...solution.report,requested,registration:alignment?.info,edge:tagEdge,step:history.step}
+ if(solution.report.applied){
+ const rebuilt=new Walk.Cloud()
+ history.replay(rebuilt,solution)
+ if(rebuilt.points(true,65000).length>=120){
+ cloud=rebuilt
+ pins=pins.map((p,i)=>solution.correct(p,pinTimes[i]))
+ front=solution.correct(front,wallTime)
+ fit=null
+ }else{
+ drift.applied=false;drift.after=drift.before;alignment=null;drift.registration=null
+ }
+ }
+ }
  const points=cloud.points(true,65000)
- const result=anchored?Walk.anchored(points,ref,state.g):Walk.fit(points,ref,true,{front,previous:fit,prior:state.g.size,pins})
+ let result=anchored||alignment?Walk.anchored(points,ref,state.g,alignment):null
+ if(alignment&&result.points.length<Math.max(50,points.length*.25)){
+ drift.registration=null;alignment=null
+ result=anchored?Walk.anchored(points,ref,state.g):null
+ }
+ if(!result)result=Walk.fit(points,ref,true,{front,previous:fit,prior:state.g.size,pins})
  if(!result.ok)return
  // Capture all remaining voxels before releasing the live scan. This
  // includes single observations and points outside the final enclosure.
@@ -190,7 +276,7 @@ $('walkGo').onclick=async()=>{
  raw.push([Math.round(cloud.xyz[j]*1000),Math.round(cloud.xyz[j+1]*1000),Math.round(cloud.xyz[j+2]*1000),cloud.rgb[i],cloud.hits[i]])
  }
  result.capture={
- captured:new Date().toISOString(),mode:anchored?'mic':'fit',initialRoom:structuredClone(state.g),
+ drift,captured:new Date().toISOString(),mode:alignment?'survey':anchored?'mic':'fit',initialRoom:structuredClone(state.g),
  ref,front,pins,coverage:advice,frames:cloud.frame,merged:cloud.merged,pruned:cloud.pruned,recycled:cloud.recycled,
  coordinates:'WebXR local. Cloud rows [x mm, z mm, y mm, RGB integer (-1 absent), hits]. Ref origin, pins and front use x,z,y meters. Room axes right, rear, up in meters. Yaw in radians.',
  cloud:raw
@@ -217,6 +303,7 @@ $('walkGo').onclick=async()=>{
  if(t-latest<125)return
  latest=t
  dots.clearRect(0,0,360,560)
+ reader?.frame(view,t,session)
  const depth=f.getDepthInformation(view)
  target=wall=null
  survey.sample(view,depth)
@@ -230,7 +317,8 @@ $('walkGo').onclick=async()=>{
  }
  let pixels
  if(colors)try{pixels=colors(view)}catch{colors=null}
- try{if(cloud.sample(view,depth,pixels,dots)>25)lastDepth=t}finally{pixels?.fill(0)}
+ history?.begin(t)
+ try{if(cloud.sample(view,depth,pixels,dots,history)>25)lastDepth=t}finally{pixels?.fill(0)}
  }
  const aim=marking?wall:target
  $('target').style.color=aim?'#70ffce':'white';$('pin').disabled=!aim
@@ -324,7 +412,9 @@ function review(model,pins,want){
  x.oninput=()=>{cb(+x.value);check()}
  l.append(x);parent.append(l);columns.push(x);return x
  }
- $('summary').textContent=model.points.length.toLocaleString()+' repeated points · '+(model.speakerAligned?'Front aligned to L/R speaker marks. ':'')+(model.anchored?'Aligned to the modeled mic. Check the cloud against the room outline. ':'')+(model.sides[2].marked?'Front wall marked. ':'')+(model.extentAxes?.length===3?'No reliable wall pairs. The box is approximate. ':'')+(model.extentAxes?.length?'Estimated from scan extent · '+model.extentAxes.map(i=>['width','depth','height'][i]).join(', ')+'. ':'')+(model.assumed.length?'Unresolved axes use existing dimensions. Verify '+model.assumed.map(i=>['width','depth','height'][i]).join(', ')+' before applying. ':'')+(size.some((x,i)=>x<prior.size[i]*.55)?'Unusually small scan. Verify all three dimensions before applying. ':'')+'Drag to rotate. Gold lines show slopes. Check the dimensions in meters.'
+ $('driftReport').hidden=!model.capture.drift
+ $('driftReport').textContent=model.capture.drift?describeDrift(model.capture.drift):''
+ $('summary').textContent=model.points.length.toLocaleString()+' repeated points · '+(model.speakerAligned?'Front aligned to L/R speaker marks. ':'')+(model.registered?'Using tape dimensions and slopes. ':model.anchored?'Aligned to the modeled mic. Check the cloud against the room outline. ':'')+(model.sides[2].marked?'Front wall marked. ':'')+(model.extentAxes?.length===3?'No reliable wall pairs. The box is approximate. ':'')+(model.extentAxes?.length?'Estimated from scan extent · '+model.extentAxes.map(i=>['width','depth','height'][i]).join(', ')+'. ':'')+(model.assumed.length?'Unresolved axes use existing dimensions. Verify '+model.assumed.map(i=>['width','depth','height'][i]).join(', ')+' before applying. ':'')+(size.some((x,i)=>x<prior.size[i]*.55)?'Unusually small scan. Verify all three dimensions before applying. ':'')+'Drag to rotate. Gold lines show slopes. Check the dimensions in meters.'
  for(const id of ['newSize','edges','newPoints','palette'])$(id).replaceChildren()
  size.forEach((n,i)=>field($('newSize'),['Width (m)','Depth (m)','Height (m)'][i]+(model.assumed.includes(i)||model.extentAxes?.includes(i)?' ⚠':''),n,v=>{
  if(v>=1&&v<=25)rescale(size.map((x,k)=>k===i?v:x))

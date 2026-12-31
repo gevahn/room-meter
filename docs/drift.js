@@ -1,0 +1,159 @@
+'use strict'
+const Drift=(()=>{
+ const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i])
+ const mul=(a,n)=>a.map(v=>v*n),length=a=>Math.hypot(...a)
+ const mean=ps=>mul(ps.reduce(add),1/ps.length)
+ const median=a=>a.sort((x,y)=>x-y)[a.length>>1]
+ // Each visit is a short burst of agreeing positions. Continuous viewing
+ // does not create a new anchor. Split long gaps and ignore isolated hits.
+ class Visits{
+ constructor(){this.last=new Map();this.events=[]}
+ see(id,t,p){
+ let b=this.last.get(id)
+ if(!b||t-b.t>1500){b={points:[],first:t};this.last.set(id,b)}
+ b.t=t
+ if(b.locked||this.events.length>=128)return false
+ b.points.push(p)
+ if(b.points.length>5)b.points.shift()
+ if(b.points.length<3)return false
+ const mid=[0,1,2].map(k=>median(b.points.map(q=>q[k])))
+ const good=b.points.filter(q=>length(sub(q,mid))<.045)
+ if(good.length<3)return false
+ b.locked=true
+ this.events.push({id,t,point:mean(good)})
+ return true
+ }
+ }
+ // Solve for a continuous piecewise-linear translation. Each loop constrains
+ // the difference between two times. A random-walk prior penalizes fast
+ // corrections. The Gram matrix is the overlap of the time intervals.
+ function solve(events){
+ const loops=[],last=new Map()
+ let rejected=0
+ for(const e of events){
+ const a=last.get(e.id)
+ if(!a){last.set(e.id,e);continue}
+ if(e.t-a.t<4000)continue
+ const delta=sub(a.point,e.point)
+ if(length(delta)>.75){rejected++;continue}
+ loops.push({id:e.id,start:a.t,end:e.t,delta})
+ last.set(e.id,e)
+ }
+ // Overlapping constraints share a weak velocity prior. Pure interval
+ // overlap otherwise allocates excess motion to double-covered sections.
+ const groups=[]
+ for(const a of [...loops].sort((a,b)=>a.start-b.start)){
+ let g=groups.at(-1)
+ if(!g||a.start>=g.end){g={start:a.start,end:a.end};groups.push(g)}
+ g.end=Math.max(g.end,a.end)
+ }
+ const basis=loops.map(a=>groups.find(g=>g.start<=a.start&&g.end>=a.end))
+ function kernel(i,t){
+ const a=loops[i],g=basis[i],ratio=(a.end-a.start)/(g.end-g.start)
+ return Math.max(0,Math.min(a.end,t)-a.start)+2*ratio*Math.max(0,Math.min(g.end,t)-g.start)
+ }
+ const rows=loops.map((a,i)=>[
+ ...loops.map((b,j)=>kernel(i,b.end)-kernel(i,b.start)+(i===j?1600:0)),...a.delta])
+ for(let i=0;i<rows.length;i++){
+ rows[i]=mul(rows[i],1/rows[i][i])
+ for(let j=0;j<rows.length;j++)if(j!==i)rows[j]=sub(rows[j],mul(rows[i],rows[j][i]))
+ }
+ const shift=t=>{
+ const d=[0,0,0]
+ loops.forEach((_,i)=>{
+ const span=kernel(i,t)
+ for(let k=0;k<3;k++)d[k]+=rows[i][loops.length+k]*span
+ })
+ return d
+ }
+ const knots=events.map(e=>({t:e.t,offset:shift(e.t)}))
+ const before=loops.map(a=>length(a.delta))
+ const after=loops.map(a=>length(sub(a.delta,sub(shift(a.end),shift(a.start)))))
+ const rms=v=>Math.sqrt(v.reduce((s,x)=>s+x*x,0)/(v.length||1))
+ const peak=Math.max(0,...knots.map(k=>length(k.offset)))
+ const applied=peak>=.02&&peak<=.8&&rms(after)<.10&&rms(after)<rms(before)
+ const offset=applied?shift:()=>[0,0,0]
+ const correct=(p,t)=>p?add(p,offset(t)):null
+ return {offset,correct,report:{events,loops,rejected,knots,before:rms(before),after:applied?rms(after):rms(before),peak,applied}}
+ }
+ // Register two independent XR origins using unique IDs and gravity.
+ // Rotation about vertical and a single translation preserve tape scale.
+ function align(solution,survey,size){
+ if(survey?.mode!=='planes'||!Array.isArray(survey.checks)||!survey.size?.every((n,k)=>Math.abs(n-size[k])<.015))return null
+ const pairs=[]
+ for(const c of survey.checks||[]){
+ if(!Array.isArray(c.position)||c.position.length!==3||!c.position.every(Number.isFinite)||c.angle>18||Math.abs(c.gap)>.1)continue
+ const samples=solution.report.events.filter(e=>e.id===c.id).map(e=>solution.correct(e.point,e.t))
+ if(samples.length)pairs.push({id:c.id,a:mean(samples),b:c.position})
+ }
+ if(pairs.length<3)return null
+ // Seed with every sufficiently wide pair to tolerate a moved marker.
+ function estimate(ps){
+ const from=mean(ps.map(p=>p.a)),to=mean(ps.map(p=>p.b))
+ let d=0,s=0,spread=0
+ for(const p of ps){
+ const [x,y]=sub(p.a,from),[u,v]=sub(p.b,to)
+ spread+=u*u+v*v;d+=x*u+y*v;s+=y*u-x*v
+ }
+ if(spread<.5)return null
+ const yaw=Math.atan2(s,d),co=Math.cos(yaw),si=Math.sin(yaw)
+ function local(p){
+ const x=p[0]-from[0],y=p[1]-from[1]
+ return [to[0]+x*co+y*si,to[1]-x*si+y*co,to[2]+p[2]-from[2],p[3]]
+ }
+ const errors=pairs.map(p=>length(sub(local(p.a).slice(0,3),p.b)))
+ const good=pairs.filter((p,i)=>errors[i]<.12)
+ return {local,good,info:{from,to,yaw,ids:good.map(p=>p.id),errors:pairs.map((p,i)=>[p.id,errors[i]])}}
+ }
+ let best=estimate(pairs)
+ for(let i=0;i<pairs.length;i++)for(let j=0;j<i;j++){
+ const seed=estimate([pairs[i],pairs[j]])
+ if(seed&&(!best||seed.good.length>best.good.length))best=seed
+ }
+ if(!best||best.good.length<3)return null
+ const fit=estimate(best.good)
+ return fit&&fit.good.length>=Math.max(3,Math.ceil(pairs.length*.65))?fit:null
+ }
+ // Retain compact XYZ observations before voxel merging, never camera
+ // frames. Thin the history uniformly if the 12/20 MB budget fills up.
+ class History{
+ constructor(color,max=2000000){
+ this.data=new Int16Array(max*3)
+ this.colors=color?new Int32Array(max):null
+ this.max=max;this.frames=[];this.n=0;this.step=1;this.index=0
+ }
+ begin(t){
+ if(this.index++%this.step){this.record=false;return}
+ if(this.n+1024>this.max){
+ let end=0
+ this.frames=this.frames.filter((f,i)=>{
+ if(i%2)return false
+ this.data.copyWithin(end*3,f.start*3,f.end*3)
+ this.colors?.copyWithin(end,f.start,f.end)
+ const count=f.end-f.start
+ f.start=end;end+=count;f.end=end;return true
+ })
+ this.n=end;this.step*=2
+ }
+ this.record=true;this.current={t,start:this.n,end:this.n};this.frames.push(this.current)
+ }
+ push(p,rgb){
+ if(!this.record||this.n>=this.max||p.some(x=>!Number.isFinite(x)||Math.abs(x)>30))return
+ for(let k=0;k<3;k++)this.data[3*this.n+k]=Math.round(p[k]*1000)
+ if(this.colors)this.colors[this.n]=rgb??-1
+ this.current.end=++this.n
+ }
+ replay(cloud,solution){
+ for(const f of this.frames){
+ const shift=solution.offset(f.t)
+ cloud.frame++;cloud.prune()
+ for(let i=f.start;i<f.end;i++){
+ const j=3*i
+ cloud.add([this.data[j]/1000+shift[0],this.data[j+1]/1000+shift[1],this.data[j+2]/1000+shift[2]],this.colors?.[i])
+ }
+ }
+ }
+ }
+ return {Visits,solve,align,History}
+})()
+if(typeof module!=='undefined')module.exports=Drift

@@ -155,7 +155,7 @@ class Cloud{
  this.xyz[3*i]=x;this.xyz[3*i+1]=y;this.xyz[3*i+2]=z
  return 1
  }
- sample(view,depth,pixels,dots){
+ sample(view,depth,pixels,dots,history){
  this.frame++;this.prune()
  let count=0
  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
@@ -163,7 +163,9 @@ class Cloud{
  if(!(d>.28&&d<9))continue
  const k=(j*cols+i)*4
  const rgb=pixels?(pixels[k]<<16)|(pixels[k+1]<<8)|pixels[k+2]:null
- const hits=this.add(point(view,u,v,d),rgb);count++
+ const p=point(view,u,v,d)
+ history?.push(p,rgb)
+ const hits=this.add(p,rgb);count++
  if(hits>1&&dots){dots.globalAlpha=Math.min(.72,.22+hits*.06);dots.fillRect(360*u-1.25,560*v-1.25,2.5,2.5)}
  }
  return count
@@ -349,10 +351,10 @@ function fit(points,ref,full=true,{front,previous,prior,pins}={}){
 }
 // Known-room scans use the phone pose at the modeled microphone as
 // their only registration. No inferred enclosure, yaw or slope fit.
-function anchored(points,ref,g){
+function anchored(points,ref,g,alignment=null){
  const r=rotate(ref.origin,ref.yaw),mic=g.points[3],size=g.size.slice()
- const local=p=>r(p).map((v,k)=>k===3?v:v+mic[k])
- return {anchored:true,local,size,ok:true,assumed:[],sides:Array(6).fill({}),
+ const local=alignment?.local||(p=>r(p).map((v,k)=>k===3?v:v+mic[k]))
+ return {anchored:true,registered:!!alignment,local,size,ok:true,assumed:[],sides:Array(6).fill({}),
  slopes:Array(4).fill(null),points:points.map(local).filter(p=>size.every((v,i)=>p[i]>=-.12&&p[i]<=v+.12))}
 }
 function color(points,plane){
