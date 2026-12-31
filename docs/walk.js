@@ -181,6 +181,7 @@ function review(model,pins,want){
  const co=Math.cos(rotation),si=Math.sin(rotation),[w,d,h]=size
  const scale=Math.min(710/(w*Math.abs(co)+d*Math.abs(si)),380/(.48*(w*Math.abs(si)+d*Math.abs(co))+.87*h))
  const project=([x,y,z])=>[400+scale*((x-w/2)*co-(y-d/2)*si),245+scale*(.48*((x-w/2)*si+(y-d/2)*co)-.87*(z-h/2))]
+ TapeUI.bind($('model'),draft,project,$('scanTape'))
  c.clearRect(0,0,800,495);c.fillStyle='#65d6c1';c.globalAlpha=.56
  for(const p of subset){
  const [x,y]=project(p)
@@ -202,7 +203,7 @@ function review(model,pins,want){
  }
  function check(){
  const problem=columns.some(x=>!x.disabled&&(!x.value||!x.validity.valid))?'Check the highlighted measurements.':Room.checkSlopes(draft)||(!validGeometry(draft)?'Keep speakers and the mic inside the walls and below the ceiling. Check any marked positions.':'')
- valid=!problem;$('walkError').textContent=problem;$('accept').disabled=!valid
+ valid=!problem;$('walkError').textContent=problem;$('accept').disabled=!valid;$('scanTape').disabled=!valid
  if(size.every(x=>x>0&&x<=25))render()
  }
  function field(parent,label,v,cb,min=.01){
@@ -262,6 +263,16 @@ function review(model,pins,want){
  p.forEach((n,j)=>{const x=field(row,'',n,v=>p[j]=v);x.setAttribute('aria-label',labels[i]+' '+['left','front','height'][j])})
  $('newPoints').append(row)
  })
+ $('scanTape').onclick=i=>TapeUI.open(draft,(next,scale)=>{
+ // Preserve the arrays held by the form controls while scaling the live cloud.
+ size.splice(0,3,...next.size)
+ points.forEach((p,k)=>p.splice(0,3,...next.points[k]))
+ slopes.forEach((s,k)=>{if(s)s.splice(0,2,...next.slopes[k])})
+ for(const p of model.points)for(let j=0;j<3;j++)p[j]*=scale[j]
+ const fields=[...size,...slopes.flatMap(s=>s||[null,null]),...points.flat()]
+ columns.forEach((x,k)=>{if(fields[k]!=null)x.value=fields[k]})
+ check()
+ },i)
  $('model').onpointerdown=e=>{drag=e.pointerId;lastX=e.clientX;$('model').setPointerCapture(drag)}
  $('model').onpointermove=e=>{if(e.pointerId===drag&&$('model').hasPointerCapture(drag)){rotation+=(e.clientX-lastX)*.012;lastX=e.clientX;render()}}
  $('reject').onclick=()=>modal.close()
@@ -271,7 +282,7 @@ function review(model,pins,want){
  selected=0;geometry();persist();modal.close();notice('Walkthrough applied. Verify speaker and mic positions before measuring.')
  }
  modal.onclose=()=>{
- $('match').onclick=$('model').onpointerdown=$('model').onpointermove=$('accept').onclick=$('reject').onclick=modal.onclose=null
+ $('scanTape').onclick=$('model').onpointerup=$('match').onclick=$('model').onpointerdown=$('model').onpointermove=$('accept').onclick=$('reject').onclick=modal.onclose=null
  c.clearRect(0,0,800,495)
  for(const id of ['newSize','edges','newPoints','palette'])$(id).replaceChildren()
  subset.length=model.points.length=0

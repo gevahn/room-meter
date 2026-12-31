@@ -21,3 +21,9 @@ dialog{width:min(410px,94vw);color:#102c33;border:none;border-radius:16px;paddin
 #palette .line{display:grid;grid-template-columns:auto 22px 1fr;gap:6px;margin:5px 0}#palette i{border-radius:50%;width:21px;height:21px;border:1px solid #bdceca}#palette select{width:100%}
 
 #liveDots{pointer-events:none;width:100%;height:100%;position:absolute;inset:0}#newPoints .coords label{min-width:0}#walkReview input:invalid{border-color:#c45224}#walkReview .actions{bottom:0;box-shadow:0 -6px 12px #fff9}#walkReview{padding-bottom:0}#walkReview:focus{outline:none}
+
+#tape{width:min(94vw,510px);max-height:94dvh;padding:16px 16px 0}#tape h2{font-size:21px}#tape p{margin:7px 0;font-size:13px}#tapeMap{width:100%;border-radius:12px;background:#0d2b33;cursor:pointer;touch-action:manipulation}
+.tapeInputs{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:8px}#tape input,#tape select{font-size:16px;padding:9px 5px}#inferScale{accent-color:#086955;width:18px;height:18px}
+#scaled{margin-top:12px}#scaled .line{font-size:13px;border-top:1px solid #dbe7e4;min-height:32px;gap:4px;font-variant-numeric:tabular-nums}
+#scaled em{font-size:11px;color:#116756;font-style:normal}#refs .line{font-size:13px;border-top:1px solid #dbe7e4;gap:3px}#refs button{border:0;color:#0b6558;padding:8px 4px}
+#tape .actions{position:sticky;bottom:0;background:white;padding:10px 0}#tapeAlert{color:#904013}#tapeReset{padding:6px 9px}#tape .check{gap:6px}

@@ -33,3 +33,24 @@ test('unprojects an off-center XR view with optical-axis depth',()=>{
  assert.deepEqual(Walk.point({transform,projectionMatrix},.75,.25,2),[3.6,-1,3])
 })
 
+const Tape=require('../docs/tape')
+test('one tape anchor and axis-specific scales keep the input intact',()=>{
+ const g={size:[4,5,3],slopes:[[.6,.5],null,null,null],points:[[1,2,1],[2,2,1],[3,2,1],[2,3,1]]}
+ const one=Tape.calibrate(g,[4.4])
+ assert.deepEqual(one.next.size,[4.4,5.5,3.3])
+ assert.deepEqual(one.next.slopes[0],[.66,.55])
+ assert.deepEqual(Tape.calibrate(g,[4.4],false).next.size,[4.4,5,3])
+ const t=Tape.calibrate(g,[4.4,4.5,null,null,2.5])
+ assert.deepEqual(t.next.size,[4.4,4.5,3])
+ assert.deepEqual(t.next.points[0],[1.1,1.8,1])
+ assert.deepEqual(t.next.slopes[0],[.66,.5])
+ assert.deepEqual(g.size,[4,5,3])
+ assert.equal(Tape.calibrate(g,[4.4,4.5,4.1]).conflict,0)
+ assert.equal(Tape.calibrate(g,[4.4,4.5,4.42]).next.size[0],4.41)
+ assert.throws(()=>Tape.calibrate(g,[-1]))
+})
+test('vertical tape stops at the lower of two beveled edges',()=>{
+ const g={size:[4,5,3],slopes:[[.6,.5],null,[.4,.7],null],points:[]}
+ assert.deepEqual(Tape.edges(g).slice(4).map(x=>x.length),[2.3,2.3,3,2.5])
+ assert.equal(Tape.hit([[[0,0],[10,10]],[[10,10],[20,0]]],16,4,2),1)
+})

@@ -26,6 +26,14 @@ The scanner uses axial depth and tracked camera transforms to accumulate up to 6
 
 No raw video or depth images are stored. Optional color uses a small temporary GPU sample and spatial cell colors. Only model settings, positions and surface swatches remain after applying or discarding a scan.
 
+## Tape calibration
+
+Tap a floor edge or vertical corner in the room view or scan review, or select **Calibrate with tape**. The highlighted segment is the one to measure. Enter meters, then tap a different edge or use the list to add another measurement in the same dialog. Check the preview and apply. In scan review, **Apply room** is still required to save.
+
+- A single reference sets overall scale. A perpendicular floor edge sets an independent second scale. To check vertical scale, measure a corner up to its first seam (the lowest adjoining slope or ceiling).
+- Turn off proportional scaling to leave unmeasured axes unchanged. Otherwise they use the least-squares scale across references. Each measured axis uses its own least-squares ratio. Repeated references that disagree by more than 2% and more than 3 cm on the shorter baseline require review.
+- The scan preview, sloped edges, mic and speakers scale together about the front left floor corner. Existing takes keep their geometry. Input readings last only for this dialog. Saved dimensions are rounded to centimeters. Use long, unobstructed spans where possible. This handles different scale errors by axis, not wall skew or local tracking drift.
+
 ## Measuring sloped ceiling edges in AR
 
 Use **Room → Ceiling slopes → Scan in AR** beside the relevant wall, even if its checkbox is off. Do this separately for each wall.
