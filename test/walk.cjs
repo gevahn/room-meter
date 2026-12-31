@@ -143,3 +143,13 @@ test('review rechecks yaw and ignores densely sampled seats inside sparse walls'
  assert.deepEqual(result.size,[4.8,6,2.7])
  assert(result.points.some(p=>p[0]>4.7))
 })
+
+test('the speaker line can correct an almost sideways initial room heading',()=>{
+ const pins=[[0,1,0],[0,0,0],[0,-1,0],[2,0,0]]
+ const options={pins,prior:[4,5,3]}
+ const room=Walk.fit([],ref,true,options)
+ assert(room.speakerAligned)
+ assert.equal(room.yaw,-Math.PI/2)
+ pins[1]=[1,0,0]
+ assert(!Walk.fit([],ref,true,options).speakerAligned)
+})

@@ -279,7 +279,19 @@ function slope(points,size,i){
  }
  return best?[best.run,best.drop]:null
 }
-function fit(points,ref,full=true,{front,previous,prior}={}){
+// A nearly collinear L/C/R set supplies the horizontal screen axis.
+function speakerYaw(pins){
+ if(!pins)return null
+ const [l,c,r,m]=pins
+ if(!l||!r||!c)return null
+ const span=Math.hypot(r[0]-l[0],r[1]-l[1])
+ if(span<1||Math.abs(r[2]-l[2])>.5)return null
+ const yaw=Math.atan2(r[1]-l[1],r[0]-l[0]),local=rotate(l,yaw)
+ const [x,y]=local(c)
+ if(Math.abs(x/span-.5)>.2||Math.abs(y)>.35||m&&local(m)[1]<.4)return null
+ return yaw
+}
+function fit(points,ref,full=true,{front,previous,prior,pins}={}){
  const locked=!full&&previous?.sides.slice(0,4).filter(a=>a?.streak>=2).length>=2
  // Interior objects can be sampled much more densely than compacted walls.
  // Give each 10 cm cube one vote, keeping original points for the cloud.
@@ -289,7 +301,8 @@ function fit(points,ref,full=true,{front,previous,prior}={}){
  if(!occupied.has(key))occupied.set(key,p)
  }
  const votes=Array.from(occupied.values())
- const yaw=locked?previous.yaw:orientation(votes,ref),r=rotate(ref.origin,yaw)
+ const axis=full?speakerYaw(pins):null
+ const yaw=axis??(locked?previous.yaw:orientation(votes,ref)),r=rotate(ref.origin,yaw)
  const aligned=votes.map(r)
  const sides=Array.from({length:6},(_,i)=>boundary(aligned,i>>1,i%2))
  for(let i=0;i<6;i++){
@@ -328,7 +341,7 @@ function fit(points,ref,full=true,{front,previous,prior}={}){
  const size=[0,1,2].map(k=>sides[2*k]&&sides[2*k+1]?round(sides[2*k+1].value-sides[2*k].value):0)
  const ok=size.every(x=>x>=(prior&&full ? .45:1)&&x<=25)
  const local=p=>r(p).map((x,k)=>k===3?x:x-(sides[k*2]?.value??0))
- const result={sides,size,yaw,local,ok,assumed,extentAxes}
+ const result={sides,size,yaw,local,ok,assumed,extentAxes,speakerAligned:axis!=null}
  if(!ok||!full)return result
  result.points=points.map(local).filter(p=>size.every((v,i)=>p[i]>=-.12&&p[i]<=v+.12))
  result.slopes=[0,1,2,3].map(i=>slope(result.points,size,i))

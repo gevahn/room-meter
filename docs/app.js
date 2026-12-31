@@ -63,6 +63,34 @@ function editNumber(parent,value,label,change,max=25,min=.05){
  }
  parent.append(x)
 }
+function enterFeet(size,apply){
+ const dialog=$('feet'),form=$('feetForm'),row=form.querySelector('.three')
+ row.replaceChildren()
+ const inputs=size.map((v,i)=>{
+ const label=document.createElement('label'),input=document.createElement('input')
+ label.textContent=['Width (ft)','Depth (ft)','Height (ft)'][i]
+ input.type='number';input.step='any';input.inputMode='decimal';input.required=true
+ input.value=(v/.3048).toFixed(2)
+ label.append(input);row.append(label);return input
+ })
+ function convert(){
+ const meters=inputs.map(x=>Math.round(x.valueAsNumber*30.48)/100)
+ const ok=meters.every(v=>v>=1&&v<=25)
+ $('feetNote').textContent=ok?meters.join(' × ')+' m · Positions and slopes scale with the room.':'Each dimension must convert to 1–25 m.'
+ return ok?meters:null
+ }
+ form.oninput=convert;convert()
+ form.onsubmit=e=>{
+ e.preventDefault()
+ const meters=convert()
+ if(!meters)return
+ try{apply(meters);dialog.close()}catch(err){$('feetNote').textContent=err.message}
+ }
+ $('feetCancel').onclick=()=>dialog.close()
+ dialog.onclose=()=>{form.onsubmit=form.oninput=dialog.onclose=null}
+ dialog.showModal()
+}
+$('roomFeet').onclick=()=>enterFeet(state.g.size,size=>{resize(size);state.custom=true;geometry();persist()})
 function resize(size){
  const g=state.g
  const points=g.points.map(p=>p.map((x,i)=>Math.min(size[i]-.05,Math.max(.05,x*size[i]/g.size[i]))))
@@ -80,7 +108,7 @@ function geometry(){
  $('volume').textContent=Room.mesh(g).volume.toFixed(1)+' m³'
  $('sizes').replaceChildren()
  g.size.forEach((v,i)=>{
- const l=document.createElement('label');l.textContent=['Width','Depth','Height'][i]
+ const l=document.createElement('label');l.textContent=['Width (m)','Depth (m)','Height (m)'][i]
  editNumber(l,v,l.textContent,n=>resize(g.size.map((x,k)=>k===i?n:x)),25,1);$('sizes').append(l)
  })
  $('positions').innerHTML='<div class="coords"><b></b><span>Left</span><span>Front</span><span>Height</span></div>'
