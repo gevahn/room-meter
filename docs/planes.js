@@ -38,12 +38,13 @@ const PlaneFit=(()=>{
  const a=[x/t,y/t,z/t]
  return add(add(mul(v,Math.cos(t)),mul(cross(a,v),Math.sin(t))),mul(a,dot(a,v)*(1-Math.cos(t))))
  }
- // Fit a rigid square to all four corner rays across distinct viewpoints.
+ // Fit a rigid rectangle to all four corner rays across distinct viewpoints.
  // Rays intersect in the XR frame. Camera poses remain fixed.
  function square(views,edge){
  const dirs=views.map(({relative:[a,b,c,d]})=>[unit(sub(add(b,c),add(a,d))),unit(sub(add(c,d),add(a,b)))])
  const u=unit(mean(dirs.map(d=>d[0]))),v=unit(cross(cross(u,mean(dirs.map(d=>d[1]))),u))
- const offsets=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>mul(add(mul(u,a),mul(v,b)),edge/2))
+ const [width,height]=Array.isArray(edge)?edge:[edge,edge]
+ const offsets=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>add(mul(u,a*width/2),mul(v,b*height/2)))
  function errors(x){
  const corners=offsets.map(o=>add(x.slice(0,3),rotate(o,x.slice(3))))
  return views.map(view=>corners.flatMap((p,i)=>{

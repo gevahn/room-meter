@@ -38,3 +38,18 @@ test('reject reversed, wrong-wall, staggered and short slope tag pairs',()=>{
  for(const q of [[.4,0,-.3],[-.4,0,.3],[.3,.5,.3],[.08,0,.08],null])
  assert(TagRoom.slopePair(0,p,q,0,.096).error)
 })
+
+test('95.2 by 96 mm printed rectangle uses decoded corner order at every rotation',()=>{
+ const view={transform:{matrix:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]},projectionMatrix:[2,0,0,0,0,2,0,0,0,0]}
+ for(let quarter=0;quarter<4;quarter++){
+ const a=quarter*Math.PI/2,c=Math.cos(a),s=Math.sin(a)
+ const corners=[[-1,1],[1,1],[1,-1],[-1,-1]].map(([u,v])=>{
+ const x=u*.0476,y=v*.048,d=.8+.3*x
+ const q=x*Math.sqrt(1-.3**2)
+ return {x:399.5+800*(q*c-y*s)/d,y:399.5-800*(q*s+y*c)/d}
+ })
+ const p=TagRoom.locate(corners,800,800,view,[.0952,.096])
+ assert(TagRoom.dist(p,[0,-.8,0])<1e-7)
+ }
+ assert.deepEqual(TagRoom.slopePair(0,[0,0,0],[.5,0,.4],0,[.0952,.096]),TagRoom.slopePair(0,[0,0,0],[.5,0,.4],0,.096))
+})

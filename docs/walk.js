@@ -32,7 +32,7 @@ $('walk').onclick=()=>{
  const valid=survey?.mode==='planes'&&survey.checks?.length>=3&&survey.size.every((n,k)=>Math.abs(n-state.g.size[k])<.015)
  $('registerLabel').hidden=!valid;$('registerTags').checked=!!valid
  $('registerInfo').textContent=valid?'Use at least three spread-out tags in their original positions. Uncheck if you moved them.':'A tape survey is optional. Revisit fixed tags during this walk to correct drift.'
- $('driftWidth').value=survey?.edge?+(survey.edge*1000).toFixed(1):96
+ PrintSize.fill('drift')
  $('anchorMic').onchange();$('driftTags').onchange();$('walkStart').showModal()
 }
 $('walkBack').onclick=()=>$('walkStart').close()
@@ -79,7 +79,7 @@ function driftReader(gl,edge){
  const stop=()=>{worker?.terminate();worker=null;pending=null;read=null}
  const fail=()=>{stop();say('Tag camera unavailable · continuing with depth only')}
  try{
- worker=new Worker('tag-worker.js?v=1.41.0&walk=1')
+ worker=new Worker('tag-worker.js?v=1.42.0&walk=1')
  worker.onerror=fail
  worker.onmessage=({data})=>{
  if(!pending)return
@@ -149,11 +149,11 @@ function map(points,ref,view,pins){
 
 }
 $('walkGo').onclick=async()=>{
- const useTags=$('driftTags').checked,tagEdge=+$('driftWidth').value/1000
+ const useTags=$('driftTags').checked,tagEdge=useTags?PrintSize.read('drift'):null
  const constrained=useTags&&$('useDriftTape').checked,tapeSize=constrained?readTape():null
  if(constrained&&!tapeSize)return
  let solving=false,solver=null
- if(useTags&&!$('driftWidth').reportValidity())return
+ if(useTags&&!tagEdge)return
  let reader,history,wallTime,pinTimes=[]
  $('driftStatus').hidden=!useTags
  $('walkStart').close();notice('')
@@ -168,7 +168,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.41.0')
+ worker=new Worker('live-fit.js?v=1.42.0')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
@@ -283,7 +283,7 @@ $('walkGo').onclick=async()=>{
  finalize(report)
  }
  try{
- solver=new Worker('bundle-worker.js?v=1.41.0')
+ solver=new Worker('bundle-worker.js?v=1.42.0')
  solver.onmessage=e=>complete(e.data)
  solver.onerror=()=>complete({reason:'Pose solver unavailable'})
  solver.postMessage({list:reader.list,edge:tagEdge,ref,size:tapeSize})

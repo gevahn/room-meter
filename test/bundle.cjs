@@ -3,7 +3,7 @@ const Bundle=require('../docs/bundle')
 const ref={origin:[0,0,0],yaw:.12},size=[3.2004,4.8768,2.286],edge=.096
 const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,s)=>a.map(v=>v*s)
 const norm=p=>Math.hypot(...p)
-function trial(repeat=true,gain=1){
+function trial(repeat=true,gain=1,print=[edge,edge]){
  const list=[],layouts=[]
  for(let k=0;k<3;k++)for(let sign of [-1,1])for(let j=0;j<2;j++){
  const vec=(a,b,c)=>[0,1,2].map(i=>[a,b,c][(i+3-k)%3])
@@ -17,7 +17,7 @@ function trial(repeat=true,gain=1){
  const raw=a=>add(rot(a),mul([.13,-.095,.07],r))
  const eye=add(add(p,mul(n,.8)),mul(u,.12*(j-1)))
  const origin=raw(eye),point=raw(p)
- const rays=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>sub(raw(add(p,mul(add(mul(u,a),mul(v,b)),edge/2))),origin))
+ const rays=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>sub(raw(add(p,add(mul(u,a*print[0]/2),mul(v,b*print[1]/2)))),origin))
  Bundle.collect(list,i+20,t,{point,origin,relative:rays,rays})
  }
  })
@@ -88,4 +88,11 @@ test('only correctly facing geometry IDs participate in mixed scans',()=>{
  data.list[12]=data.list[26] // slope tag cannot become a wall
  const s=Bundle.solve(data)
  assert.deepEqual(s.registration.ids.sort(),[0,4,8])
+})
+
+test('tracking optimizer uses both print dimensions',()=>{
+ const dims=[.0952,.096],data=trial(true,1,dims)
+ const fit=Bundle.solve({...data,edge:dims})
+ assert(fit.applied)
+ assert(fit.after.rms<Bundle.solve(data).after.rms)
 })

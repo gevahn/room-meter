@@ -1,3 +1,3 @@
 'use strict'
-importScripts('bundle.js?v=1.41.0')
+importScripts('bundle.js?v=1.42.0')
 onmessage=({data})=>postMessage(Bundle.solve(data))

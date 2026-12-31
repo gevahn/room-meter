@@ -1,7 +1,7 @@
 'use strict'
 // All vectors are in XR [x,z,y] order. Camera motion is a continuous
 // six-component correction to the measured XR trajectory. Each marker
-// has one rigid square shared by every observation of that ID.
+// has one rigid rectangle shared by every observation of that ID.
 const Bundle=(()=>{
  const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]]
  const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]]
@@ -101,7 +101,8 @@ const Bundle=(()=>{
  if(good.length<3||norm(v)<.9)return
  const c=mean(good.map(o=>o.point)),n=cross(u,v)
  const normal=dot(n,sub(good[0].origin,c))>0?n:mul(n,-1)
- const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>mul(add(mul(u,i),mul(v,j)),edge/2))
+ const [width,height]=Array.isArray(edge)?edge:[edge,edge]
+ const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>add(mul(u,i*width/2),mul(v,j*height/2)))
  const repeat=good.some((o,i)=>i>=2&&i<good.length-1&&o.t-good[i-1].t>1800)&&good.at(-1).t-good[0].t>4000
  tags.push({id,views:good,c,normal,corners,repeat,k:tags.length*6})
  })

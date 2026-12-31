@@ -34,7 +34,7 @@ $('tagOpen').onclick=()=>{
  if(preset?.length===3&&preset.every(x=>x>=1&&x<=25)){
  $('tagUnit').value='ft';displayTape(preset)
  }else displayTape(state.g.size)
- $('tagMode').onchange();$('tagSetup').showModal()
+ PrintSize.fill('tag');$('tagMode').onchange();$('tagSetup').showModal()
 }
 function planeReview(report){
  const modal=$('tagReview'),rows=$('tagValues')
@@ -113,9 +113,9 @@ function review(report){
  modal.showModal()
 }
 $('tagGo').onclick=async()=>{
- const input=$('tagWidth')
- if(!input.value||!input.reportValidity()){input.required=true;input.reportValidity();return}
- const edge=+input.value/1000,planes=single(),size=tape()
+ const edge=PrintSize.read('tag')
+ if(!edge)return
+ const planes=single(),size=tape()
  if(planes&&!size)return
  $('tagSetup').close();notice('')
  let session,worker,ended=false,head,ref,result,pending,last=-Infinity,empty=0,read,started
@@ -175,7 +175,7 @@ $('tagGo').onclick=async()=>{
  const space=await session.requestReferenceSpace('local')
  if(ended)return
  space.addEventListener?.('reset',()=>stop('Tracking origin changed. Restart the marker scan.'))
- worker=new Worker('tag-worker.js?v=1.41.0')
+ worker=new Worker('tag-worker.js?v=1.42.0')
  worker.onerror=()=>stop('Tag reader failed to load. Reload and try again.')
  worker.onmessage=({data})=>{
  if(ended||!pending)return

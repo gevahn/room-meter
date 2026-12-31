@@ -16,8 +16,11 @@ const TagRoom=(()=>{
  if(Math.max(Math.abs(t-.5),Math.abs(s-.5))>.12)return null
  const relative=[1-t,1-s,t,s].map((f,i)=>rays[i].map(x=>x*2*f))
  const sides=relative.map((q,i)=>dist(q,relative[(i+1)%4]))
- const mean=sides.reduce((x,y)=>x+y)/4,z=edge/mean
- if(!(z>.16&&z<3.5)||sides.some(l=>Math.abs(l/mean-1)>.17)||
+ // The decoder orders corners in the printed orientation even after rotation.
+ const metric=Array.isArray(edge)?edge:[edge,edge]
+ const scales=sides.map((s,i)=>s/metric[i%2])
+ const mean=scales.reduce((x,y)=>x+y)/4,z=1/mean
+ if(!(z>.16&&z<3.5)||scales.some(l=>Math.abs(l/mean-1)>.17)||
  Math.abs(dist(relative[0],relative[2])/dist(relative[1],relative[3])-1)>.2)return null
  const mid=a.map((x,i)=>(x+t*u[i])*z)
  const axis=i=>m[12+i]+mid[0]*m[i]+mid[1]*m[4+i]+mid[2]*m[8+i]
@@ -48,7 +51,7 @@ const TagRoom=(()=>{
  if(inward<=.03)return fail('Check wall selection and front heading')
  if(span<.16)return fail('Tag centers too close for a reliable slope')
  if(along>Math.max(.07,horizontal*.42))return fail('Align both tags straight up the slope and check front heading')
- const factor=1+1.25*edge/span
+ const factor=1+1.25*(Array.isArray(edge)?edge[1]:edge)/span
  const cm=v=>Math.round(v*100)/100
  return {name,run:cm(horizontal*factor),drop:cm(dz*factor),angle:Math.round(Math.atan2(dz,horizontal)*1800/Math.PI)/10,span,along}
  }
