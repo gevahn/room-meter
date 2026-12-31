@@ -28,7 +28,26 @@ const TagRoom=(()=>{
  const mid=center(samples),inliers=samples.filter(p=>dist(p,mid)<.085)
  return inliers.length>=Math.max(3,samples.length*.6)?center(inliers):null
  }
- function measure(marks,ref){
+ const walls=['Left','Right','Front','Rear']
+ // Each cut line is 5 cells from the center of an 8-cell black square.
+ // Two tags on the same cross-section therefore omit 1.25 black edges.
+ function slopePair(i,low,high,yaw,edge){
+ if(!low&&!high)return null
+ const name=walls[i],fail=error=>({name,error})
+ if(!low||!high)return fail('Missing '+(!low?'low':'high')+' tag')
+ const dx=high[0]-low[0],dy=high[1]-low[1],dz=high[2]-low[2]
+ const x=dx*Math.cos(yaw)+dy*Math.sin(yaw),y=dy*Math.cos(yaw)-dx*Math.sin(yaw)
+ const inward=(i<2?x:y)*(i%2?-1:1),along=Math.abs(i<2?y:x)
+ const horizontal=Math.hypot(dx,dy),span=Math.hypot(horizontal,dz)
+ if(dz<=.03)return fail('High tag must be above low tag')
+ if(inward<=.03)return fail('Check wall selection and front heading')
+ if(span<.16)return fail('Tag centers too close for a reliable slope')
+ if(along>Math.max(.07,horizontal*.42))return fail('Align both tags straight up the slope and check front heading')
+ const factor=1+1.25*edge/span
+ const cm=v=>Math.round(v*100)/100
+ return {name,run:cm(horizontal*factor),drop:cm(dz*factor),angle:Math.round(Math.atan2(dz,horizontal)*1800/Math.PI)/10,span,along}
+ }
+ function measure(marks,ref,edge=.096){
  const proj=(p,yaw)=>{const x=p[0]-ref.origin[0],y=p[1]-ref.origin[1]
  return [Math.cos(yaw)*x+Math.sin(yaw)*y,Math.cos(yaw)*y-Math.sin(yaw)*x,p[2]-ref.origin[2]]}
  const angles=[]
@@ -51,8 +70,9 @@ const TagRoom=(()=>{
  if(!a.count||!b.count||length<1||length>25||a.error>.15||b.error>.15)return null
  return Math.round(length*100)/100
  })
- return {size,faces,yaw,pairs:angles.length}
+ const slopes=walls.map((_,i)=>slopePair(i,marks[12+i*2],marks[13+i*2],yaw,edge))
+ return {size,faces,yaw,pairs:angles.length,slopes}
  }
- return {names,locate,stable,measure,dist}
+ return {names,walls,slopePair,locate,stable,measure,dist}
 })()
 if(typeof module!=='undefined')module.exports=TagRoom

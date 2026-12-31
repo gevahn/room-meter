@@ -91,10 +91,10 @@ function enterFeet(size,apply){
  dialog.showModal()
 }
 $('roomFeet').onclick=()=>enterFeet(state.g.size,size=>{resize(size);state.custom=true;geometry();persist()})
-function resize(size){
+function resize(size,measured=[]){
  const g=state.g
  const points=g.points.map(p=>p.map((x,i)=>Math.min(size[i]-.05,Math.max(.05,x*size[i]/g.size[i]))))
- const slopes=Room.offsets(g).map((s,i)=>s&&s.map((v,k)=>{
+ const slopes=Room.offsets(g).map((s,i)=>measured[i]||s&&s.map((v,k)=>{
  const axis=k?2:i>>1
  return Math.round(v*size[axis]/g.size[axis]*100)/100
  }))

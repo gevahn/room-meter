@@ -13,5 +13,12 @@ const labels=['Front','Rear','Left','Right','Floor','Ceiling']
  }).join('')).join('')
  await page.setContent('<style>@page{size:letter;margin:0}body{margin:9mm 0 0;font:10pt/1.4 Arial}section{height:130mm;display:flex;align-items:center;margin:0 10mm;border-bottom:1px dashed #ccc;box-sizing:border-box;break-inside:avoid}section:nth-child(even){break-after:page;border:0}svg{width:120mm;height:120mm}aside{width:65mm}h1{font-size:26pt;line-height:1.1;margin:4mm 0}</style>'+html)
  await page.pdf({path:'docs/RoomMeter-tags.pdf',preferCSSPageSize:true,printBackground:true})
+ const slopes=['Left','Right','Front','Rear'].map((wall,i)=>[1,0].map(high=>{
+ const id=12+2*i+high
+ const seam=high?'TOP EDGE TO CEILING SEAM':'BOTTOM EDGE TO WALL SEAM'
+ return '<section class="'+(high?'high':'low')+'">'+dictionary.generateSVG(id)+'<aside><small>ROOMMETER / 36h11</small><h1>'+wall+' slope<br>#'+id+' · '+(high?'HIGH':'LOW')+'</h1><b>'+seam+'</b><p>96 mm black edge · 100%</p><p>Cut on dashed lines. Place both tags flat on the incline, one directly above the other.</p></aside></section>'
+ }).join('')).join('')
+ await page.setContent('<style>@page{size:letter;margin:0}body{margin:12mm 0 0;font:10pt/1.3 Arial}section{width:190mm;height:120mm;display:flex;align-items:center;margin:0 auto;position:relative;break-inside:avoid}section:before,section:after{content:"";position:absolute;width:100%;border-top:.22mm dashed #777}section:before{top:0}section:after{bottom:0}.high{margin-bottom:10mm}.low{break-after:page}svg{width:120mm;height:120mm}aside{width:67mm}h1{font-size:23pt;line-height:1.1;margin:4mm 0}</style>'+slopes)
+ await page.pdf({path:'docs/RoomMeter-slopes.pdf',preferCSSPageSize:true,printBackground:true})
  await browser.close()
 })()

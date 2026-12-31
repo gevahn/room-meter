@@ -20,3 +20,21 @@ test('rotated room, inconsistent faces and incomplete pairs',()=>{
  assert(!TagRoom.stable(p.slice(1,5)))
  assert.deepEqual(TagRoom.stable([[0,0,0],[0,0,0],[0,0,0],[1,0,0]]),[0,0,0])
 })
+
+test('slope markers recover seam distances independent of room translation and yaw',()=>{
+ const yaw=.71,marks=Array(20).fill(null)
+ for(let i=0;i<4;i++){
+ const a=yaw+[0,Math.PI,Math.PI/2,-Math.PI/2][i]
+ marks[12+i*2]=[1,2,3]
+ marks[13+i*2]=[1+.504*Math.cos(a),2+.504*Math.sin(a),3+.378]
+ }
+ const report=TagRoom.measure(marks,{origin:[1,2,3],yaw})
+ assert.deepEqual(report.size,[null,null,null])
+ for(const s of report.slopes)assert.deepEqual([s.run,s.drop,s.angle],[.6,.45,36.9])
+ assert.deepEqual(TagRoom.slopePair(0,[0,0,0],[.5,0,.375],0,.1).run,.6)
+})
+test('reject reversed, wrong-wall, staggered and short slope tag pairs',()=>{
+ const p=[0,0,0]
+ for(const q of [[.4,0,-.3],[-.4,0,.3],[.3,.5,.3],[.08,0,.08],null])
+ assert(TagRoom.slopePair(0,p,q,0,.096).error)
+})

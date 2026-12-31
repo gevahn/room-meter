@@ -55,3 +55,5 @@ dialog{width:min(410px,94vw);color:#102c33;border:none;border-radius:16px;paddin
 #tagPanel p{margin:6px 0;color:#dbf8fc}
 #tagProblem{color:#ab352f}
 @media(max-height:540px){#tagList{grid-template-columns:repeat(6,1fr)}#tagPanel{padding:5px}#tagCross{display:none}}
+
+#tagList button[hidden]{display:none}#tagSwitch{font-size:12px;padding:5px 9px;margin-bottom:6px}
