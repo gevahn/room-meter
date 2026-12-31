@@ -166,17 +166,22 @@ $('swatch').onclick=e=>{
  if(i>=0&&confirm('Reuse '+materials[state.materials[i]]+' from '+Room.planes(state.g).find(p=>p.id===i).name+'?'))state.materials[selected]=state.materials[i]
  $('discard').click();surfaces();draw();persist()
 }
-$('save').onclick=()=>{
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}))
- a.download='RoomMeter-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
-}
 function validGeometry(g){return !Room.checkSlopes(g)&&g.size.length===3&&g.size.every(n=>Number.isFinite(n)&&n>=1&&n<=25)&&g.points.length===4&&g.points.every(p=>p.length===3&&p.every((n,j)=>Number.isFinite(n)&&n>0&&n<g.size[j]))}
 $('open').onchange=async e=>{
  const f=e.target.files[0];if(!f)return
  try{
  const s=JSON.parse(await f.text())
  if(!validGeometry(s.g)||![6,10].includes(s.colors.length)||!s.colors.every(c=>/^#[a-f0-9]{6}$/i.test(c))||s.materials.length!==s.colors.length||!s.materials.every(n=>Number.isInteger(n)&&materials[n])||!Array.isArray(s.cal)||typeof s.calName!=='string'||!s.takes.every(t=>validGeometry(t.g)&&typeof t.name==='string'&&t.channels.length===3&&t.channels.every(c=>c.length===7&&c.every(b=>b.e.length===400&&b.e.every(Number.isFinite)&&Number.isFinite(b.level)&&Number.isFinite(b.late)&&Number.isFinite(b.tail)))&&Array.isArray(t.snr)&&Number.isFinite(t.ppm)))throw Error()
- if(confirm('Replace this local project with the selected project?')){state=s;persist();location.reload()}
+ const scan=s.fullExport?.scan
+ if(scan&&(!Array.isArray(scan.cloud)||scan.cloud.length>250000||!scan.cloud.every(p=>Array.isArray(p)&&p.length===5&&p.every(Number.isFinite))))throw Error()
+ delete s.fullExport
+ if(confirm('Replace this local project with the selected project?')){
+ state=s
+ const saved=await FullExport.retain(scan)
+ persist()
+ if(saved)location.reload()
+ else notice('Full scan available for this session only. Keep the original file.')
+ }
  }catch{notice('Invalid RoomMeter project.')}
  e.target.value=''
 }

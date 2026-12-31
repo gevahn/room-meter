@@ -63,3 +63,11 @@ The web app stores settings, calibration and summary traces locally. No server r
 
 Serve docs over HTTPS or localhost. No runtime packages or build step are required. Run node --test test/check.cjs test/walk.cjs with FFMPEG set to the FFmpeg executable to include the exact audio and video checks. Rebuilding the included test video with node make-sweep.cjs requires FFmpeg and @napi-rs/canvas. The two JSON examples are generated from test/sim.cjs with docs/dsp.js.
 
+
+### Share a scan
+
+In walkthrough review, **Share** sends a file through the device share sheet. **Full export** downloads the same JSON. Android can receive a .txt attachment containing JSON when file sharing rejects .json. The file contains the saved project, calibration and measured summaries along with the current draft under fullExport.scan. Opening an export restores the saved project. Apply first if you want draft edits to become the active geometry.
+
+Applying also stores the last scan in IndexedDB for sharing under **Local project**. Only the most recent applied scan is retained separately from the compact geometry in each take. Existing projects cannot recover points that were discarded before version 1.35.0. Review the recipient carefully. The attachment contains detailed room geometry, optional point colors, equipment labels and measurement names, without camera frames or microphone recordings.
+
+The cloud array contains all remaining spatial cells before final sampling and cropping, including single observations. Each row is [XR x mm, XR z mm, XR y mm, packed RGB or -1, hit count]. Pruned or merged cells cannot be recovered. reviewedMm contains the corrected review subset in room coordinates. The original fitted size, scale factors, reference pose, marks, coverage and pre-scan room are in the same file.

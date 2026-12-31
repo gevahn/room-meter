@@ -76,7 +76,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.34.1')
+ worker=new Worker('live-fit.js?v=1.35.0')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
@@ -181,6 +181,19 @@ $('walkGo').onclick=async()=>{
  const points=cloud.points(true,65000)
  const result=anchored?Walk.anchored(points,ref,state.g):Walk.fit(points,ref,true,{front,previous:fit,prior:state.g.size})
  if(!result.ok)return
+ // Capture all remaining voxels before releasing the live scan. This
+ // includes single observations and points outside the final enclosure.
+ const raw=[]
+ for(let i=0;i<cloud.size;i++){
+ const j=i*3
+ raw.push([Math.round(cloud.xyz[j]*1000),Math.round(cloud.xyz[j+1]*1000),Math.round(cloud.xyz[j+2]*1000),cloud.rgb[i],cloud.hits[i]])
+ }
+ result.capture={
+ captured:new Date().toISOString(),mode:anchored?'mic':'fit',initialRoom:structuredClone(state.g),
+ ref,front,pins,coverage:advice,frames:cloud.frame,merged:cloud.merged,pruned:cloud.pruned,recycled:cloud.recycled,
+ coordinates:'WebXR local. Cloud rows [x mm, z mm, y mm, RGB integer (-1 absent), hits]. Ref origin, pins and front use x,z,y meters. Room axes right, rear, up in meters. Yaw in radians.',
+ cloud:raw
+ }
  done=result;session.end()
  }
  space.addEventListener?.('reset',()=>{reset();setHint('Tracking origin changed. Set front again to restart.')})
@@ -371,18 +384,31 @@ function review(model,pins,want){
  },i)
  $('model').onpointerdown=e=>{drag=e.pointerId;lastX=e.clientX;$('model').setPointerCapture(drag)}
  $('model').onpointermove=e=>{if(e.pointerId===drag&&$('model').hasPointerCapture(drag)){rotation+=(e.clientX-lastX)*.012;lastX=e.clientX;render()}}
+ function snapshot(){
+ const {size:detected,sides,yaw,assumed,extentAxes}=model
+ return {...model.capture,fit:{size:detected,sides,yaw:yaw??model.capture.ref.yaw,assumed,extentAxes,slopes:model.slopes},
+ scale:size.map((v,i)=>v/detected[i]),review:structuredClone(draft),colors:colors.slice(),materials:mats.slice(),
+ reviewedMm:model.points.map(p=>[Math.round(p[0]*1000),Math.round(p[1]*1000),Math.round(p[2]*1000)])}
+ }
+ $('scanStatus').textContent=''
+ $('shareScan').onclick=()=>FullExport.send(true,snapshot(),$('scanStatus'))
+ $('saveScan').onclick=()=>FullExport.send(false,snapshot(),$('scanStatus'))
  $('reject').onclick=()=>modal.close()
- $('accept').onclick=()=>{
+ $('accept').onclick=async()=>{
  check();if(!valid)return
  if($('keepInterior').checked){
  draft.grid=size.map(v=>Math.ceil(v*10))
  draft.cells=Room.interior(draft,model.points)
  }
  state.g=structuredClone(draft);state.colors=colors;state.materials=mats;state.custom=true
- selected=0;geometry();persist();modal.close();notice('Walkthrough applied. Verify speaker and mic positions before measuring.')
+ const saving=FullExport.retain(snapshot())
+ selected=0;geometry();persist()
+ modal.close()
+ if(!await saving){notice('Full scan is only in memory. Export it before leaving this page.');return}
+ notice('Walkthrough applied. Verify speaker and mic positions before measuring.')
  }
  modal.onclose=()=>{
- $('scanTape').onclick=$('model').onpointerup=$('match').onclick=$('model').onpointerdown=$('model').onpointermove=$('accept').onclick=$('reject').onclick=modal.onclose=null
+ $('saveScan').onclick=$('shareScan').onclick=$('scanTape').onclick=$('model').onpointerup=$('match').onclick=$('model').onpointerdown=$('model').onpointermove=$('accept').onclick=$('reject').onclick=modal.onclose=null
  c.clearRect(0,0,800,495)
  for(const id of ['newSize','edges','newPoints','palette'])$(id).replaceChildren()
  subset.length=model.points.length=0
