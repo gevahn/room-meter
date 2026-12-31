@@ -198,3 +198,5 @@ $('demo').onclick=async()=>{
 }
 
 
+
+$('showQR').onclick=()=>$('phoneQR').showModal()

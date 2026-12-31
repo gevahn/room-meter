@@ -27,3 +27,9 @@ dialog{width:min(410px,94vw);color:#102c33;border:none;border-radius:16px;paddin
 #scaled{margin-top:12px}#scaled .line{font-size:13px;border-top:1px solid #dbe7e4;min-height:32px;gap:4px;font-variant-numeric:tabular-nums}
 #scaled em{font-size:11px;color:#116756;font-style:normal}#refs .line{font-size:13px;border-top:1px solid #dbe7e4;gap:3px}#refs button{border:0;color:#0b6558;padding:8px 4px}
 #tape .actions{position:sticky;bottom:0;background:white;padding:10px 0}#tapeAlert{color:#904013}#tapeReset{padding:6px 9px}#tape .check{gap:6px}
+
+.quick,#showQR{display:flex;align-items:center;gap:8px}.quick{order:2}
+#phoneQR{width:min(94vw,454px);text-align:center}#phoneQR img{display:block;width:100%;height:auto;margin:auto}#phoneQR p:last-child{margin-bottom:0}
+@media(max-width:910px){#showQR span{display:none}#showQR{padding:9px}.quick{gap:5px}}
+@media(max-width:390px){.top strong{gap:5px;font-size:17px}.top{gap:6px;padding-inline:10px}}@media(max-width:340px){.top strong small{display:none}}
+
