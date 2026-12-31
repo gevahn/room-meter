@@ -42,3 +42,16 @@ dialog{width:min(410px,94vw);color:#102c33;border:none;border-radius:16px;paddin
 #walkPanel #coverage button[aria-pressed=true]{background:#355860;border-color:white}
 #coverage canvas{margin:4px auto 0;width:90%;max-width:55px}#count{display:block;font-size:11px;line-height:1.3}#walkPanel #hint{font-size:12px}
 @media(max-height:550px){#walkPanel{max-height:42%;padding:6px}#walkPanel #coverage canvas{width:32px}#coach{padding:7px}#turn{font-size:14px}}
+
+#tagXR{position:fixed;inset:0;z-index:18;color:white}
+#tagPanel,#tagHint{position:absolute;left:3%;width:94%;border-radius:16px;padding:12px;background:#0a232eee;color:white;font-size:14px}
+#tagHint{top:3%;text-align:center}
+#tagPanel{bottom:3%}
+#tagCross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:28px;text-shadow:0 1px 6px #000}
+#tagList{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+#tagList button{min-width:0;padding:6px 0;font-size:12px;background:#36505f;color:#fff}
+#tagList button.read{background:#65e4bf;color:#12363a}
+#tagList button.drift{background:#ffbf70;color:#252623}
+#tagPanel p{margin:6px 0;color:#dbf8fc}
+#tagProblem{color:#ab352f}
+@media(max-height:540px){#tagList{grid-template-columns:repeat(6,1fr)}#tagPanel{padding:5px}#tagCross{display:none}}

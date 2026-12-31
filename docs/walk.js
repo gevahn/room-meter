@@ -13,7 +13,7 @@ $('walkBack').onclick=()=>$('walkStart').close()
 $('walkXR').addEventListener('beforexrselect',e=>e.preventDefault())
 // Draw the opaque XR camera texture to a tiny framebuffer. No camera frame,
 // depth image or XR view is kept past the frame callback.
-function sampler(gl,session){
+function sampler(gl,session,cols=Walk.cols,rows=Walk.rows){
  const binding=new XRWebGLBinding(session,gl),program=gl.createProgram()
  function shader(type,body){
  const sh=gl.createShader(type)
@@ -45,6 +45,7 @@ function sampler(gl,session){
  }
  }
 }
+window.roomCameraSampler=sampler
 function map(points,ref,view,pins){
  const c=$('liveMap').getContext('2d'),r=Walk.rotate(ref.origin,ref.yaw)
  c.clearRect(0,0,420,300)
@@ -76,7 +77,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.35.1')
+ worker=new Worker('live-fit.js?v=1.36.0')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
