@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src blob: data:; media-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#0c252c">
+<title>RoomMeter · Guided photos v1.47.0</title>
+<link rel="stylesheet" href="photos.css?v=1.47.0">
+</head>
+<body>
+<header><a href="./" aria-label="Back to RoomMeter">‹ RoomMeter</a><span>GUIDED PHOTOS</span><small>v1.47.0</small></header>
+<main>
+<section id="viewer">
+<div id="frame"><video id="preview" playsinline muted></video><canvas id="overlay"></canvas></div>
+<div id="intro"><b>Map the room in photos</b>
+<p>Hold your phone sideways, level and facing the screen. Choose a camera after granting access. Look for ultrawide or a zoom below 1×. Check the field of view before your first shot.</p>
+<button id="start" class="primary" disabled>Open camera</button></div>
+<div id="hud" hidden><span id="reading"></span><span id="linked"></span></div>
+<div id="guide" hidden></div>
+</section>
+<aside>
+<div class="row"><strong id="count">0 photos</strong><span id="bytes">On this device</span></div>
+<p id="notice" role="status">Loading local photos…</p>
+<div id="settings" hidden>
+<label>Camera<select id="camera"></select></label>
+<div class="row"><label id="zoomBox" hidden>Zoom<select id="zoom"></select></label><span id="resolution"></span><button id="stop">Stop</button></div>
+<p id="locked"></p>
+<label class="auto"><input id="automatic" type="checkbox"> Auto when steady</label>
+</div>
+<div class="row"><button id="shutter" class="primary" disabled>Capture</button><button id="undo" disabled>Undo last</button></div>
+<div id="strip" aria-label="Recent photos"></div>
+<div class="row"><button id="download" disabled>Download ZIP</button><button id="reset" disabled>Clear set</button></div>
+</aside>
+</main>
+<section class="info">
+<div><h2>Coverage</h2><p id="summary">Visit each direction from more than one position.</p>
+<div id="coverage"></div>
+<p id="angleNote">Aim up, level and down. Direction estimates require phone orientation data.</p>
+<div id="tags"></div><p id="tagNote">Marker counts appear here after capture.</p></div>
+<div><h2>How to scan</h2>
+<p>Keep the same lens, zoom and orientation for 30–50 photos. Step sideways 20–40 cm between shots. Keep about 70% of the previous view in frame. Include fixed tags from different positions. Auto capture waits for a changed view, then a steady hold.</p>
+<p>Only still photos are saved in this browser. No uploads or recording. A ZIP includes the JPEGs and capture notes. Download before clearing browser data, then transfer via USB and select the ZIP in RoomMeter on your computer.</p></div>
+</section>
+<script src="photo-zip.js?v=1.47.0"></script><script src="guided.js?v=1.47.0"></script>
+</body></html>

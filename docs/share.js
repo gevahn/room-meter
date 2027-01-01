@@ -22,7 +22,7 @@ const FullExport=(()=>{
  function describe(){
  $('refitOptions').hidden=!current?.scan?.ref?.origin||!current.scan.cloud?.length
  $('boxDims').textContent=state.g.size.join(' × ')+' m'
- $('shareInfo').textContent=current?'Includes '+current.scan.cloud.length.toLocaleString()+' scan points, '+(current.scan.replay?'time-indexed depth and camera poses, ':'')+'positions, colors, calibration and all measured summaries. No images or audio.':'Includes all saved project data. No full scan is available for this project.'
+ $('shareInfo').textContent=current?'Includes '+current.scan.cloud.length.toLocaleString()+' scan points, '+(current.scan.photo?'photo poses and tag measurements, ':current.scan.replay?'time-indexed depth and camera poses, ':'')+'calibration and all measured summaries. No images or audio.':'Includes all saved project data. No full scan is available for this project.'
  }
  async function retain(scan){
  current=scan?{id:crypto.randomUUID(),scan}:null
