@@ -79,7 +79,7 @@ function driftReader(gl,edge,log){
  const stop=()=>{worker?.terminate();worker=null;pending=null;read=null}
  const fail=()=>{log.events.push({t:performance.now(),camera:'unavailable'});stop();say('Tag camera unavailable · continuing with depth only')}
  try{
- worker=new Worker('tag-worker.js?v=1.47.0&walk=1')
+ worker=new Worker('tag-worker.js?v=1.47.1&walk=1')
  worker.onerror=fail
  worker.onmessage=({data})=>{
  if(!pending)return
@@ -178,7 +178,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.47.0')
+ worker=new Worker('live-fit.js?v=1.47.1')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
@@ -304,7 +304,7 @@ $('walkGo').onclick=async()=>{
  finalize(report)
  }
  try{
- solver=new Worker('bundle-worker.js?v=1.47.0')
+ solver=new Worker('bundle-worker.js?v=1.47.1')
  solver.onmessage=e=>complete(e.data)
  solver.onerror=()=>complete({reason:'Pose solver unavailable'})
  const graph=history.graphInput()
@@ -463,12 +463,12 @@ if(window.roomPhotos){
  const counts=new Map()
  for(const row of rows)for(const id of row.ids)counts.set(id,(counts.get(id)||0)+1)
  const repeated=Array.from(counts.values()).filter(n=>n>=2).length
- $('photoOverlap').textContent=repeated+' repeat IDs · '+rows.filter(r=>r.ids.length>=2).length+' photos with multiple tags · inspect coverage'
+ $('photoOverlap').textContent=repeated+' repeated IDs for scale · inspect coverage'
  $('photoReport').hidden=false
  $('photoRows').replaceChildren(...rows.map(row=>{
  const shared=row.ids.filter(id=>counts.get(id)>1)
- const el=$el('div',(names[row.index-1]||'Photo '+row.index)+' · '+(row.ids.length?'Tags '+row.ids.join(', '):'No tags')+(shared.length?'':' · no shared ID')+(row.brightness<38?' · dark':'')+(row.sharpness<15?' · low detail':'')+(missing.includes(row.index)?' · unregistered':''))
- if(!shared.length||missing.includes(row.index))el.style.color='#9d4718'
+ const el=$el('div',(names[row.index-1]||'Photo '+row.index)+' · '+(row.ids.length?'Tags '+row.ids.join(', '):'Scene detail only')+(row.ids.length&&!shared.length?' · single sighting':'')+(row.brightness<38?' · dark':'')+(row.sharpness<15?' · low detail':'')+(missing.includes(row.index)?' · unregistered':''))
+ if(missing.includes(row.index))el.style.color='#9d4718'
  return el
  }))
  }

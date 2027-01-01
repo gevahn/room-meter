@@ -19,15 +19,15 @@ function controls(){
  el('settings').hidden=!live
  el('hud').hidden=el('guide').hidden=!live
  el('intro').hidden=live
- el('start').disabled=busy||!db
- el('shutter').disabled=!live||busy||!frame||shots.length>=100
+ el('start').disabled=busy||!db||pending>0
+ el('shutter').disabled=!live||busy||pending>=2||!frame||shots.length>=100
  el('camera').disabled=el('zoom').disabled=busy||locked
  el('locked').textContent=locked?'Lens and zoom locked for this set.':'Try each rear camera. Choose the widest preview.'
  el('stop').disabled=busy
- el('download').disabled=el('undo').disabled=el('reset').disabled=busy||!locked
+ el('download').disabled=el('undo').disabled=el('reset').disabled=busy||!locked||pending>0
  el('automatic').disabled=busy||shots.length>=100
  el('count').textContent=shots.length+' / 100 photos'
- el('bytes').textContent=(shots.reduce((s,x)=>s+x.blob.size,0)/1e6).toFixed(1)+' MB local'
+ el('bytes').textContent=(shots.reduce((s,x)=>s+(x.blob?.size||0),0)/1e6).toFixed(1)+' MB local'
 }
 function render(){
  controls()
@@ -50,12 +50,12 @@ function render(){
  }
  }
  el('angleNote').textContent=origin?'30° sectors clockwise from the first heading. Amber means one photo. Counts estimate direction only.':'No recorded headings yet. Use tag repeats to check coverage if orientation is unavailable.'
- el('summary').textContent=shots.length?shots.filter(x=>x.ids.length>=2).length+' multi-tag photos · '+[...counts.values()].filter(n=>n>=2).length+' repeated IDs':'Visit each direction from more than one position.'
+ el('summary').textContent=shots.length?[...counts.values()].filter(n=>n>=2).length+' repeated IDs for scale · '+shots.length+' views':'Visit each direction from more than one position.'
  el('tags').replaceChildren()
  for(const [id,n] of [...counts].sort((a,b)=>a[0]-b[0])){
  const badge=document.createElement('span');badge.textContent='#'+id+' × '+n;badge.className=n===1?'once':'good';el('tags').append(badge)
  }
- el('tagNote').textContent=counts.size?'Revisit amber tags from a new position. Counts are preview estimates.':'No tags recorded yet. Include the entire black border.'
+ el('tagNote').textContent=counts.size?'One tag seen from different positions can set scale. Additional tags provide a cross-check. Preview counts are estimates.':'Get a few overlapping shots of a single fixed tag for scale. Other photos can be tag-free.'
 }
 function orientation(e){
  if(![e.alpha,e.beta,e.gamma].every(Number.isFinite))return
@@ -175,111 +175,127 @@ function diff(a,b){
  return sum/a.length
 }
 function beginAnalysis(generation){
- let waiting=false
- worker=new Worker('tag-worker.js?v=1.47.0&walk=1')
- worker.onerror=()=>{worker?.terminate();worker=null;waiting=false;say('Tag overlay unavailable. You can still capture photos.')}
- timer=setInterval(()=>{
- if(!stream||busy||waiting||generation!==epoch||video.readyState<2)return
- const w=video.videoWidth,h=video.videoHeight,k=Math.min(1,1280/Math.max(w,h))
- if(!w||!h)return
- const width=Math.round(w*k),height=Math.round(h*k)
+ // Never wait for a detector result to update motion or release the shutter.
+ let waiting=false,sent=0,seen=null
+ const meter=document.createElement('canvas')
+ meter.width=320;meter.height=200
+ const mc=meter.getContext('2d',{willReadFrequently:true})
+ try{
+ worker=new Worker('tag-worker.js?v=1.47.1&photo=1')
+ worker.onerror=()=>{worker?.terminate();worker=null;waiting=false;say('Tag preview unavailable. Capture still works.')}
+ }catch{worker=null}
+ function detect(w,h,gray,now){
+ if(!worker||waiting||now-sent<320)return
+ const k=Math.min(1,1600/Math.max(w,h)),width=Math.round(w*k),height=Math.round(h*k)
  if(preview.width!==width||preview.height!==height){
  preview.width=canvas.width=width;preview.height=canvas.height=height;layout()
  }
- el('resolution').textContent=w+' × '+h
  ctx.drawImage(video,0,0,width,height)
- sc.drawImage(preview,0,0,64,40)
+ const data=ctx.getImageData(0,0,width,height).data,capturedZoom=zoom
+ sent=now;waiting=true
+ worker.onmessage=e=>{
+ waiting=false
+ if(generation!==epoch||zoom!==capturedZoom||!prev||diff(gray,prev)>8)return
+ pen.clearRect(0,0,width,height)
+ const ids=[],centers={}
+ for(const {corners,id,reason} of e.data){
+ if(reason&&reason!=='small edge')continue
+ pen.strokeStyle=reason?'#ffca75':'#53ffcb';pen.lineWidth=4
+ pen.beginPath();for(const {x,y} of corners)pen.lineTo(x,y)
+ pen.closePath();pen.stroke()
+ pen.font='bold 32px system-ui';pen.fillStyle='#061d24'
+ const x=corners[0].x,y=Math.max(38,corners[0].y)
+ pen.fillRect(x,y-38,76,38);pen.fillStyle=pen.strokeStyle;pen.fillText('#'+id,x+3,y-6)
+ if(!reason&&!ids.includes(id)){
+ ids.push(id)
+ centers[id]=[corners.reduce((s,p)=>s+p.x,0)/(4*width),corners.reduce((s,p)=>s+p.y,0)/(4*height)]
+ }
+ }
+ seen={ids,centers,gray,time:performance.now()}
+ }
+ worker.postMessage({width,height,data},[data.buffer])
+ }
+ timer=setInterval(()=>{
+ if(!stream||busy||generation!==epoch||video.readyState<2)return
+ const w=video.videoWidth,h=video.videoHeight
+ if(!w||!h)return
+ const now=performance.now()
+ el('resolution').textContent=w+' × '+h
+ mc.drawImage(video,0,0,320,200)
+ sc.drawImage(meter,0,0,64,40)
  const pixels=sc.getImageData(0,0,64,40).data,gray=new Uint8Array(2560)
  let light=0,detail=0
  for(let i=0;i<gray.length;i++){
  gray[i]=(pixels[4*i]+2*pixels[4*i+1]+pixels[4*i+2])/4;light+=gray[i]
  }
  light=Math.round(light/gray.length)
- const data=ctx.getImageData(0,0,width,height).data
+ const data=mc.getImageData(0,0,320,200).data
  let n=0
- for(let i=width+1;i<width*(height-1)-1;i+=7){
+ for(let i=321;i<320*199-1;i+=7){
  const j=i*4+1
- detail+=Math.abs(4*data[j]-data[j-4]-data[j+4]-data[j-width*4]-data[j+width*4]);n++
+ detail+=Math.abs(4*data[j]-data[j-4]-data[j+4]-data[j-1280]-data[j+1280]);n++
  }
  detail=Math.round(detail/Math.max(1,n)*10)/10
- const now=performance.now()
  if(!prev||diff(gray,prev)>3.5)steady=now
  prev=gray
- let overlap=last()&&detail>=3?compare(gray,last().gray):null
- const changed=!last()||diff(gray,last().gray)>10
- const sameSize=!first()||(first().width===w&&first().height===h)
- const warning=!sameSize?'Return to the original orientation':w<h?'Rotate to landscape':light<37?'Low light':light>225?'Too bright':detail<3?'Soft or low texture':now-steady<700?'Hold steady':!changed?'Step sideways':null
- const capturedZoom=zoom
- const complete=tags=>{
- if(generation!==epoch)return
- waiting=false
- if(busy||capturedZoom!==zoom)return
- pen.clearRect(0,0,width,height)
- const ids=[],centers={}
- for(const tag of tags){
- const {corners,id,reason}=tag
- if(reason&&reason!=='small edge')continue
- pen.strokeStyle=reason?'#ffca75':'#53ffcb';pen.lineWidth=3
- pen.beginPath();for(const {x,y} of corners)pen.lineTo(x,y)
- pen.closePath();pen.stroke()
- pen.font='bold 24px system-ui';pen.fillStyle='#061d24'
- const x=corners[0].x,y=Math.max(30,corners[0].y)
- pen.fillRect(x,y-30,58,30);pen.fillStyle=pen.strokeStyle;pen.fillText('#'+id,x+3,y-6)
- if(!reason&&!ids.includes(id)){
- ids.push(id)
- centers[id]=[corners.reduce((s,p)=>s+p.x,0)/(4*width),corners.reduce((s,p)=>s+p.y,0)/(4*height)]
+ if(seen&&(diff(gray,seen.gray)>8||now-seen.time>900)){
+ pen.clearRect(0,0,canvas.width,canvas.height);seen=null
  }
- }
- const common=ids.filter(id=>last()?.ids.includes(id)).length
- const areas=ids.filter(id=>last()?.centers?.[id]).map(id=>{
- const [x,y]=last().centers[id],p=centers[id]
+ const ids=seen?.ids||[],centers=seen?.centers||{}
+ const prior=last(),difference=prior?diff(gray,prior.gray):Infinity
+ let overlap=prior&&detail>=3?compare(gray,prior.gray):null
+ const areas=ids.filter(id=>prior?.centers?.[id]).map(id=>{
+ const [x,y]=prior.centers[id],p=centers[id]
  return Math.round(100*(1-Math.abs(x-p[0]))*(1-Math.abs(y-p[1])))
  }).sort((a,b)=>a-b)
  if(areas.length)overlap=areas[Math.floor(areas.length/2)]
+ else if(difference>10&&overlap>=95)overlap=null
+ const sameSize=!first()||(first().width===w&&first().height===h)
+ const warning=!sameSize?'Return to the original orientation':w<h?'Rotate to landscape':light<28?'Low light':light>225?'Too bright':detail<3?'Soft or low texture':now-steady<320?'Hold steady':difference<8||overlap>=95?'Step sideways':null
  frame={ids,centers,light,detail,overlap,gray,width:w,height:h,time:now}
- el('reading').textContent=ids.length+' tags · '+(angle?angle[1]+'° tilt':light+' / 255 light')
- el('linked').textContent=last()?(overlap==null?'Overlap unclear':'~'+overlap+'% overlap')+' · '+common+' shared':'First view'
- const gap=last()&&!common&&(overlap===null||overlap<50)
- const close=last()&&overlap!==null&&overlap>=95
- el('guide').textContent=warning||(close?'Move farther sideways':gap?'Bridge the gap with another view':el('automatic').checked?'Ready for auto capture':'Ready · '+(ids.length?'teal tags counted':'include a tag if possible'))
- controls()
- if(!warning&&!gap&&!close&&el('automatic').checked&&last()&&now-lastSnap>2200&&shots.length<100)capture()
- }
- if(!worker)complete([])
- else{
- waiting=true
- worker.onmessage=e=>complete(e.data)
- worker.postMessage({width,height,data},[data.buffer])
- }
- },230)
+ el('reading').textContent=(ids.length?ids.length+' tag'+(ids.length>1?'s':''):'Scene detail')+' · '+(angle?angle[1]+'° tilt':light+' / 255 light')
+ el('linked').textContent=prior?(overlap==null?'Keep views overlapping':'~'+overlap+'% overlap'):'First view'
+ const gap=prior&&overlap!=null&&overlap<50
+ el('guide').textContent=warning||(gap?'Low overlap · add a bridging view':el('automatic').checked&&prior?'Auto ready':'Ready · Capture')
+ if(!warning&&el('automatic').checked&&prior&&now-lastSnap>=700&&shots.length<100)capture()
+ else el('shutter').disabled=pending>=2||shots.length>=100
+ detect(w,h,gray,now)
+ },100)
 }
 function pauseAuto(){el('automatic').checked=false}
-async function capture(){
- if(!frame||!stream||busy||shots.length>=100)return
- if(performance.now()-frame.time>1800){say('Waiting for a fresh camera frame.');return}
+let pending=0,writing=Promise.resolve()
+function capture(){
+ if(!frame||!stream||busy||pending>=2||shots.length>=100)return
  const {width,height,gray,ids,centers,light,detail,overlap}=frame
  if(first()&&(first().width!==width||first().height!==height)){say('Match the first photo’s orientation.');return}
  if(width!==video.videoWidth||height!==video.videoHeight||video.readyState<2)return
- busy=true;controls()
  const full=document.createElement('canvas')
- try{
  const camera=stream.getVideoTracks()[0].getSettings().deviceId
  const shot={width,height,gray,ids,centers,light,detail,overlap,zoom,camera,angle,thumb:small.toDataURL('image/jpeg')}
  full.width=width;full.height=height
  full.getContext('2d').drawImage(video,0,0)
- shot.blob=await new Promise(resolve=>full.toBlob(resolve,'image/jpeg',.95))
+ const encoded=new Promise(resolve=>full.toBlob(resolve,'image/jpeg',.95)).catch(()=>null).finally(()=>{full.width=0})
+ lastSnap=steady=performance.now()
+ shots.push(shot);pending++
+ say('Captured · saving locally')
+ render()
+ // Encode in parallel, commit in shutter order. Limit the in-flight canvases.
+ writing=writing.then(async()=>{
+ try{
+ shot.blob=await encoded
  if(!shot.blob)throw Error('JPEG capture failed.')
  shot.key=await transact('readwrite',s=>s.add(shot))
- shots.push(shot)
- lastSnap=performance.now();steady=lastSnap
- say(shots.length>=100?'Set full. Download the ZIP.':'Saved photo '+shots.length+' locally.')
- }catch(e){pauseAuto();say('Photo not saved. '+(e.name==='QuotaExceededError'?'Storage full. Download your set.':e.message))}
- finally{full.width=0;busy=false;render()}
+ if(pending===1)say(shots.length>=100?'Set full. Download the ZIP.':'Saved '+shots.length+' locally.')
+ }catch(e){
+ shots.splice(shots.indexOf(shot),1)
+ pauseAuto();say('Photo not saved. '+(e.name==='QuotaExceededError'?'Storage full. Download your set.':e.message))
+ }finally{pending--;render()}
+ })
 }
 el('shutter').onclick=capture
 el('automatic').onchange=()=>{if(!shots.length)say('Take the first shot manually. Auto then waits for movement and a steady view.')}
 async function remove(all){
- if(busy||!shots.length)return
+ if(busy||pending||!shots.length)return
  if(all&&!confirm('Delete all '+shots.length+' photos in this browser? Download the ZIP first.'))return
  pauseAuto();busy=true;controls()
  try{
@@ -291,7 +307,7 @@ async function remove(all){
 }
 el('undo').onclick=()=>remove(false);el('reset').onclick=()=>remove(true)
 el('download').onclick=async()=>{
- if(busy||!shots.length)return
+ if(busy||pending||!shots.length)return
  pauseAuto();busy=true;controls();say('Packing JPEGs on this device…')
  try{
  const zip=await photoZip(shots)
