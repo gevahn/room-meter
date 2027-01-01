@@ -104,6 +104,7 @@ function resize(size,measured=[]){
 }
 function geometry(){
  const g=state.g
+ $('boxDims').textContent=g.size.join(' × ')+' m'
  $('dimtip').textContent=state.custom?'Dimensions in meters. Resizing scales the positions below. Check them before recording.':'Example room. Replace dimensions or scan three floor corners in Android Chrome. Use a slope scan for height or enter it manually.'
  $('volume').textContent=Room.mesh(g).volume.toFixed(1)+' m³'
  $('sizes').replaceChildren()

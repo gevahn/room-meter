@@ -20,6 +20,8 @@ const FullExport=(()=>{
  }finally{db.close()}
  }
  function describe(){
+ $('refitOptions').hidden=!current?.scan?.ref?.origin||!current.scan.cloud?.length
+ $('boxDims').textContent=state.g.size.join(' × ')+' m'
  $('shareInfo').textContent=current?'Includes '+current.scan.cloud.length.toLocaleString()+' scan points, '+(current.scan.replay?'time-indexed depth and camera poses, ':'')+'positions, colors, calibration and all measured summaries. No images or audio.':'Includes all saved project data. No full scan is available for this project.'
  }
  async function retain(scan){
@@ -95,5 +97,5 @@ const FullExport=(()=>{
  $('share').onclick=()=>send(true)
  $('save').onclick=()=>send(false)
  load()
- return {retain,send,unpack}
+ return {retain,send,unpack,scan:()=>current?.scan}
 })()

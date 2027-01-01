@@ -246,6 +246,43 @@ function boundary(points,axis,side){
  }
  return {value:values[values.length>>1],tiles:tiles.size,count:values.length,extent}
 }
+// Compare each cross-section ridge to parallel strips on BOTH sides.
+// High hit counts help a thin seam survive diffuse depth scatter.
+function ridge(points,size,i,angleHint){
+ const k=i>>1,span=size[1-k],samples=[]
+ for(const p of points){
+ const x=i%2?size[k]-p[k]:p[k],z=size[2]-p[2],along=p[1-k]
+ if(x>.06&&x<1.5&&z>.06&&z<1.3&&along>.18&&along<span-.18)
+ samples.push([x,z,along,Math.min(p[4]||1,100)])
+ }
+ let best=null
+ for(let angle=20;angle<=70;angle++){
+ const a=angle*Math.PI/180,u=Math.sin(a),v=Math.cos(a),hist=new Float64Array(240)
+ for(const [x,z,,w] of samples)hist[Math.round((x*u+z*v)*100)]+=w
+ for(let j=18;j<=140;j++){
+ let n=0,low=0,high=0
+ for(let b=-7;b<=7;b++){
+ const w=1-b*b/64
+ n+=w*hist[j+b];low+=w*(hist[j+b-12]||0);high+=w*hist[j+b+12]
+ }
+ if(n<38||n<1.45*Math.max(low,high))continue
+ const q=j/100,run=q/u,drop=q/v
+ if(run>Math.min(size[k]*.65,1.65)||drop>Math.min(size[2]*.65,1.5))continue
+ const score=(n-(low+high)/2)/(angleHint?1+((angle-angleHint)/10)**2:1)
+ if(best&&score<=best.score)continue
+ const across=new Set(),along=new Set(),tiles=new Set()
+ let count=0
+ for(const [x,z,y] of samples){
+ if(Math.abs(x*u+z*v-q)>.055)continue
+ const t=Math.floor((x*v-z*u)*10),b=Math.floor(y*4)
+ count++;tiles.add(t*256+b);across.add(t);along.add(b)
+ }
+ if(count>=50&&tiles.size>=15&&across.size>=4&&along.size>=Math.ceil(span*2))
+ best={score,run:round(run),drop:round(drop),angle,count,along:along.size}
+ }
+ }
+ return best
+}
 function slope(points,size,i){
  const k=i>>1,span=size[1-k],samples=[]
  for(const p of points){
@@ -294,7 +331,98 @@ function speakerYaw(pins){
  if(Math.abs(x/span-.5)>.2||Math.abs(y)>.35||m&&local(m)[1]<.4)return null
  return yaw
 }
-function fit(points,ref,full=true,{front,previous,prior,pins}={}){
+// Review fits opposing faces together at every trial heading. A bounded
+// kernel rewards repeated observations near a face. Points well beyond
+// it have a fixed cost, so one implausible depth cannot move a wall.
+function enclosure(points,ref,heading,tape,front){
+ if(points.length<120)return null
+ const cells=new Map(),tracked=points.some(p=>p[4]>1),resolution=tracked?16:10
+ for(const p of points){
+ const x=p[0]-ref.origin[0],y=p[1]-ref.origin[1],z=p[2]-ref.origin[2]
+ const key=Math.round(x*resolution)*1048576+Math.round(y*resolution)*1024+Math.round(z*resolution)
+ const w=Math.sqrt(Math.min(36,p[4]||1))
+ const v=cells.get(key)
+ if(v){v[0]+=x*w;v[1]+=y*w;v[2]+=z*w;v[3]+=w}
+ else cells.set(key,[x*w,y*w,z*w,w])
+ }
+ const votes=Array.from(cells.values(),([x,y,z,w])=>[x/w,y/w,z/w,tracked?Math.min(9,w):1])
+ if(votes.length<100)return null
+ const offset=1300,n=2*offset+1,bin=.02
+ function pair(h,width,mark){
+ const support=new Float64Array(n),prefix=new Float64Array(n+1)
+ for(let i=0;i<n;i++){
+ prefix[i+1]=prefix[i]+h[i]
+ if(h[i])for(let j=Math.max(0,i-7);j<=Math.min(n-1,i+7);j++)support[j]+=h[i]*(1-((i-j)/8)**2)**2
+ }
+ const total=prefix[n],cost=.45
+ let best=-Infinity,lo,hi,left=-Infinity,right=-Infinity
+ for(let i=8;i<n-8;i++){
+ const x=(i-offset)*bin
+ if(x<0&&(mark==null||Math.abs(mark-x)<.011)){
+ const j=width?i+Math.round(width/bin):0
+ const a=support[i]-cost*prefix[i-7]
+ if(width){
+ if(j<=offset||j>=n-8)continue
+ const score=a+support[j]-cost*(total-prefix[j+8])
+ if(score>best){best=score;lo=i;hi=j}
+ }else if(a>left){left=a;lo=i}
+ }
+ if(!width&&x>0){
+ const b=support[i]-cost*(total-prefix[i+8])
+ if(b>right){right=b;hi=i}
+ }
+ }
+ if(!width)best=left+right
+ if(lo==null||hi==null)return null
+ const a=mark??(lo-offset)*bin,b=width?a+width:(hi-offset)*bin
+ return {score:best/Math.max(total,1),sides:[a,b].map((value,i)=>({value,support:support[i?hi:lo]/total}))}
+ }
+ const z=new Float64Array(n)
+ for(const p of votes)z[offset+Math.round(p[2]/bin)]+=p[3]
+ const vertical=pair(z,tape?.[2])
+ if(!vertical)return null
+ let best=null
+ function trial(yaw){
+ const c=Math.cos(yaw),s=Math.sin(yaw),x=new Float64Array(n),y=new Float64Array(n)
+ for(const [a,b,,w] of votes){
+ x[offset+Math.round((c*a+s*b)/bin)]+=w
+ y[offset+Math.round((c*b-s*a)/bin)]+=w
+ }
+ const width=pair(x,tape?.[0]),depth=pair(y,tape?.[1],front?rotate(ref.origin,yaw)(front)[1]:null)
+ if(!width||!depth)return
+ const score=width.score+depth.score+vertical.score
+ if(!best||score>best.score)best={score,yaw,sides:[...width.sides,...depth.sides,...vertical.sides]}
+ }
+ const start=heading??ref.yaw
+ for(let j=-38;j<=38;j+=2)trial(start+j*Math.PI/180)
+ if(!best)return null
+ const coarse=best.yaw
+ for(let j=-10;j<=10;j++)trial(coarse+j*.2*Math.PI/180)
+ if(front)best.sides[2].marked=true
+ // Missing walls must not be inferred from a cross-section of the
+ // adjacent walls. Check for locally flat support near each maximum.
+ if(!tape){
+ const local=rotate(ref.origin,best.yaw),aligned=points.map(local)
+ for(let i=0;i<6;i++){
+ const face=best.sides[i],k=i>>1
+ if(face.marked)continue
+ const near=[],tiles=new Set()
+ let inside=0
+ for(const p of aligned){
+ const d=(p[k]-face.value)*(i%2?-1:1)
+ if(Math.abs(d)<.08){
+ near.push(p[k]);tiles.add(Math.floor(p[(k+1)%3]*4)*512+Math.floor(p[(k+2)%3]*4))
+ }else if(d>=.08&&d<.24)inside++
+ }
+ if(tiles.size<12||near.length<45||(!tracked&&near.length<inside*1.25))return null
+ near.sort((a,b)=>a-b)
+ // Refine narrow planar peaks below the histogram resolution.
+ if(near[Math.floor(near.length*.75)]-near[Math.floor(near.length*.25)]<.04)face.value=near[near.length>>1]
+ }
+ }
+ return best
+}
+function fit(points,ref,full=true,{front,previous,prior,pins,tape,angleHint}={}){
  const locked=!full&&previous?.sides.slice(0,4).filter(a=>a?.streak>=2).length>=2
  // Interior objects can be sampled much more densely than compacted walls.
  // Give each 10 cm cube one vote, keeping original points for the cloud.
@@ -305,9 +433,10 @@ function fit(points,ref,full=true,{front,previous,prior,pins}={}){
  }
  const votes=Array.from(occupied.values())
  const axis=full?speakerYaw(pins):null
- const yaw=axis??(locked?previous.yaw:orientation(votes,ref)),r=rotate(ref.origin,yaw)
+ const box=full&&enclosure(points,ref,axis,tape,front)
+ const yaw=box?.yaw??axis??(locked?previous.yaw:orientation(votes,ref)),r=rotate(ref.origin,yaw)
  const aligned=votes.map(r)
- const sides=Array.from({length:6},(_,i)=>boundary(aligned,i>>1,i%2))
+ const sides=box?.sides??Array.from({length:6},(_,i)=>boundary(aligned,i>>1,i%2))
  for(let i=0;i<6;i++){
  const old=previous?.sides[i],side=sides[i]
  if(!old||Math.abs(previous.yaw-yaw)>.035)continue
@@ -318,17 +447,22 @@ function fit(points,ref,full=true,{front,previous,prior,pins}={}){
  // Only review can fill gaps. Preserve the measured end of an axis
  // when possible, and flag every axis that uses an existing dimension.
  const assumed=[],extentAxes=[]
- // Check the whole scan before clipping it to fitted walls. A strong
- // interior peak must not discard a substantial outer part of the room.
- if(full&&prior&&aligned.length>=120&&[0,1,2].every(k=>aligned.some(p=>p[k]<-.16)&&aligned.some(p=>p[k]>.16)))for(let k=0;k<3;k++){
+ if(!box&&full&&tape){
+ for(let k=0;k<3;k++){
+ const a=sides[2*k],b=sides[2*k+1],lo=a?.value??((b?.value??tape[k]/2)-tape[k])
+ if(!a&&!b)assumed.push(k)
+ sides[2*k]={...a,value:lo};sides[2*k+1]={value:lo+tape[k]}
+ }
+ }
+ // Partial scan fallback fills missing faces only. Never expand a fit to chase outliers.
+ if(!box&&full&&prior&&aligned.length>=120&&[0,1,2].every(k=>aligned.some(p=>p[k]<-.16)&&aligned.some(p=>p[k]>.16)))for(let k=0;k<3;k++){
  const values=aligned.map(p=>p[k]).sort((a,b)=>a-b)
  const trim=Math.floor(values.length*.02)
  const low=values[trim],high=values[values.length-1-trim]
  if(low>=-.16||high<=.16||high-low>25||high-low<.45)continue
  for(const i of [2*k,2*k+1]){
  const edge=i%2?high:low,side=sides[i]
- if(side?.marked)continue
- if(side&&(i%2?edge-side.value:side.value-edge)<.20)continue
+ if(side)continue
  sides[i]={value:edge,estimated:true}
  if(!extentAxes.includes(k))extentAxes.push(k)
  }
@@ -341,13 +475,15 @@ function fit(points,ref,full=true,{front,previous,prior,pins}={}){
  sides[2*k]={value:start,assumed:true}
  sides[2*k+1]={value:start+span,assumed:true}
  }
- const size=[0,1,2].map(k=>sides[2*k]&&sides[2*k+1]?round(sides[2*k+1].value-sides[2*k].value):0)
+ const size=full&&tape?tape.slice():[0,1,2].map(k=>sides[2*k]&&sides[2*k+1]?round(sides[2*k+1].value-sides[2*k].value):0)
  const ok=size.every(x=>x>=(prior&&full ? .45:1)&&x<=25)
  const local=p=>r(p).map((x,k)=>k===3?x:x-(sides[k*2]?.value??0))
- const result={sides,size,yaw,local,ok,assumed,extentAxes,speakerAligned:axis!=null}
+ const result={sides,size,yaw,local,ok,assumed,extentAxes,speakerAligned:!box&&axis!=null,robust:!!box,tape:full&&tape?tape:null,angleHint}
  if(!ok||!full)return result
  result.points=points.map(local).filter(p=>size.every((v,i)=>p[i]>=-.12&&p[i]<=v+.12))
- result.slopes=[0,1,2,3].map(i=>slope(result.points,size,i))
+ const weighted=box?points.map(p=>[...local(p),p[4]]):[]
+ result.ridges=[0,1,2,3].map(i=>box?ridge(weighted,size,i,angleHint):null)
+ result.slopes=result.ridges.map((v,i)=>v?[v.run,v.drop]:slope(result.points,size,i))
  return result
 }
 // Known-room scans use the phone pose at the modeled microphone as
@@ -443,7 +579,15 @@ function guide(target,view){
  if(d>0&&Math.hypot(u,v)<.22*d)return 'On target · move sideways'
  return ['→ Right','↗ Up right','↑ Up','↖ Up left','← Left','↙ Down left','↓ Down','↘ Down right'][(Math.round(Math.atan2(v,u)*4/Math.PI)+8)%8]
 }
-return {point,facing,rotate,Cloud,fit,anchored,color,limit,cols,rows,Survey,wallPoint,guide}
+function refit(scan,options={}){
+ const points=[],stride=Math.max(1,scan.cloud.length/65000)
+ for(let i=0;i<scan.cloud.length;i+=stride){
+ const [x,y,z,c,h]=scan.cloud[Math.floor(i)]
+ if(h>=2)points.push([x/1000,y/1000,z/1000,c<0?null:c,h])
+ }
+ return fit(points,scan.ref,true,{pins:scan.pins,front:scan.front,...options})
+}
+return {point,facing,rotate,Cloud,fit,refit,anchored,color,limit,cols,rows,Survey,wallPoint,guide}
 })()
 if(typeof module!=='undefined')module.exports=Walk
 

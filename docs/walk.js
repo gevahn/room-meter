@@ -21,12 +21,12 @@ function readTape(){
  return valid?size:null
 }
 $('useDriftTape').onchange=()=>{$('driftTape').hidden=!$('useDriftTape').checked}
-$('driftTags').onchange=()=>{$('driftInfo').hidden=!$('driftTags').checked}
+$('driftTags').onchange=()=>{$('driftExtra').hidden=$('driftInfo').hidden=!$('driftTags').checked}
 $('walk').onclick=()=>{
  const preset=new URLSearchParams(location.search).get('tapeFt')?.split(',').map(Number)
  const supplied=preset?.length===3&&preset.every(v=>v*.3048>=1&&v*.3048<=25)
  tapeInputs.forEach((x,i)=>x.value=supplied?preset[i]:+(state.g.size[i]/.3048).toFixed(4))
- $('useDriftTape').checked=!!supplied||state.custom
+ $('useDriftTape').checked=!!supplied
  $('useDriftTape').onchange();readTape()
  const survey=state.tagSurvey
  const valid=survey?.mode==='planes'&&survey.checks?.length>=3&&survey.size.every((n,k)=>Math.abs(n-state.g.size[k])<.015)
@@ -79,7 +79,7 @@ function driftReader(gl,edge,log){
  const stop=()=>{worker?.terminate();worker=null;pending=null;read=null}
  const fail=()=>{log.events.push({t:performance.now(),camera:'unavailable'});stop();say('Tag camera unavailable · continuing with depth only')}
  try{
- worker=new Worker('tag-worker.js?v=1.44.0&walk=1')
+ worker=new Worker('tag-worker.js?v=1.45.0&walk=1')
  worker.onerror=fail
  worker.onmessage=({data})=>{
  if(!pending)return
@@ -158,7 +158,7 @@ function map(points,ref,view,pins){
 }
 $('walkGo').onclick=async()=>{
  const useTags=$('driftTags').checked,tagEdge=useTags?PrintSize.read('drift'):null
- const constrained=useTags&&$('useDriftTape').checked,tapeSize=constrained?readTape():null
+ const constrained=$('useDriftTape').checked,tapeSize=constrained?readTape():null
  if(constrained&&!tapeSize)return
  let solving=false,solver=null
  if(useTags&&!tagEdge)return
@@ -178,7 +178,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.44.0')
+ worker=new Worker('live-fit.js?v=1.45.0')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
@@ -304,7 +304,7 @@ $('walkGo').onclick=async()=>{
  finalize(report)
  }
  try{
- solver=new Worker('bundle-worker.js?v=1.44.0')
+ solver=new Worker('bundle-worker.js?v=1.45.0')
  solver.onmessage=e=>complete(e.data)
  solver.onerror=()=>complete({reason:'Pose solver unavailable'})
  const graph=history.graphInput()
@@ -350,7 +350,7 @@ $('walkGo').onclick=async()=>{
  drift.registration=null;alignment=null
  result=anchored?Walk.anchored(points,ref,state.g):null
  }
- if(!result)result=Walk.fit(points,ref,true,{front,previous:fit,prior:state.g.size,pins})
+ if(!result)result=Walk.fit(points,ref,true,{front,previous:fit,prior:state.g.size,pins,tape:tapeSize,angleHint:$('walkAngle').checked?45:null})
  if(!result.ok){notice('The room fit failed. Please restart the walkthrough.');session.end();return}
  // Capture all remaining voxels before releasing the live scan. This
  // includes single observations and points outside the final enclosure.
@@ -437,9 +437,20 @@ $('walkGo').onclick=async()=>{
  }
 }
 
+$('refit').onclick=()=>{
+ const scan=FullExport.scan()
+ if(!scan)return
+ try{
+ const pins=scan.pins||[null,null,null,null],tape=$('useProjectBox').checked?state.g.size.slice():null
+ const model=Walk.refit(scan,{tape,angleHint:$('refitAngle').checked?45:null,prior:state.g.size})
+ if(!model.ok||!model.points.length)throw Error('Insufficient scan data')
+ model.capture=scan
+ review(model,pins,false)
+ }catch(e){$('shareStatus').textContent='Unable to refit this scan. '+e.message}
+}
 function review(model,pins,want){
  const modal=$('walkReview'),size=model.size.slice(),prior=state.g
- const slopes=model.slopes.map((s,i)=>s||Room.offsets(prior)[i]?.slice()||null)
+ const slopes=model.slopes.map((s,i)=>s?.slice()||Room.offsets(prior)[i]?.slice()||null)
  const colors=state.colors.slice(),mats=state.materials.slice(),drawn=new Set()
  const points=prior.points.map((p,i)=>(pins[i]?model.local(pins[i]).slice(0,3):p.map((x,k)=>x*size[k]/prior.size[k])).map(x=>Math.round(x*100)/100))
  const draft={size,slopes,points}
@@ -505,7 +516,7 @@ function review(model,pins,want){
  }
  $('driftReport').hidden=!model.capture.drift
  $('driftReport').textContent=model.capture.drift?describeDrift(model.capture.drift):''
- $('summary').textContent=model.points.length.toLocaleString()+' repeated points · '+(model.speakerAligned?'Front aligned to L/R speaker marks. ':'')+(model.registered?'Using tape dimensions and slopes. ':model.anchored?'Aligned to the modeled mic. Check the cloud against the room outline. ':'')+(model.sides[2].marked?'Front wall marked. ':'')+(model.extentAxes?.length===3?'No reliable wall pairs. The box is approximate. ':'')+(model.extentAxes?.length?'Estimated from scan extent · '+model.extentAxes.map(i=>['width','depth','height'][i]).join(', ')+'. ':'')+(model.assumed.length?'Unresolved axes use existing dimensions. Verify '+model.assumed.map(i=>['width','depth','height'][i]).join(', ')+' before applying. ':'')+(size.some((x,i)=>x<prior.size[i]*.55)?'Unusually small scan. Verify all three dimensions before applying. ':'')+'Drag to rotate. Gold lines show slopes. Check the dimensions in meters.'
+ $('summary').textContent=model.points.length.toLocaleString()+' repeated points · '+(model.robust?(model.tape?'Fixed dimensions · fitted position and orientation. ':'Box fitted from depth. '):model.tape?'Fixed dimensions · limited depth support. ':'')+(model.angleHint?'Slopes favor 45°. ':'')+(model.speakerAligned?'Front aligned to L/R speaker marks. ':'')+(model.registered?'Using tape dimensions and slopes. ':model.anchored?'Aligned to the modeled mic. Check the cloud against the room outline. ':'')+(model.sides[2].marked?'Front wall marked. ':'')+(model.extentAxes?.length===3?'No reliable wall pairs. The box is approximate. ':'')+(model.extentAxes?.length?'Estimated from scan extent · '+model.extentAxes.map(i=>['width','depth','height'][i]).join(', ')+'. ':'')+(model.assumed.length?'Unresolved axes use existing dimensions. Verify '+model.assumed.map(i=>['width','depth','height'][i]).join(', ')+' before applying. ':'')+(size.some((x,i)=>x<prior.size[i]*.55)?'Unusually small scan. Verify all three dimensions before applying. ':'')+'Drag to rotate. Gold lines show slopes. Check the dimensions in meters.'
  for(const id of ['newSize','edges','newPoints','palette'])$(id).replaceChildren()
  size.forEach((n,i)=>field($('newSize'),['Width (m)','Depth (m)','Height (m)'][i]+(model.assumed.includes(i)||model.extentAxes?.includes(i)?' ⚠':''),n,v=>{
  if(v>=1&&v<=25)rescale(size.map((x,k)=>k===i?v:x))
@@ -545,7 +556,7 @@ function review(model,pins,want){
  for(let i=0;i<4;i++){
  const row=$el('div'),l=$el('label'),box=$el('input')
  l.className='check';row.className='edge';box.type='checkbox';box.checked=!!slopes[i]
- l.append(box,titles[i]+(model.slopes[i]?' · fit':slopes[i]?' · kept':''));row.append(l)
+ l.append(box,titles[i]+(model.slopes[i]?' · fit '+Math.round(Math.atan2(model.slopes[i][1],model.slopes[i][0])*180/Math.PI)+'°':slopes[i]?' · kept':''));row.append(l)
  const values=slopes[i]||[.6,.45]
  const fields=values.map((x,k)=>field(row,k?'Drop (m)':'Run (m)',x,v=>values[k]=v))
  fields.forEach((x,k)=>{x.disabled=!box.checked;register(x,values,k,k?2:i>>1)})
@@ -569,12 +580,12 @@ function review(model,pins,want){
  $('model').onpointermove=e=>{if(e.pointerId===drag&&$('model').hasPointerCapture(drag)){rotation+=(e.clientX-lastX)*.012;lastX=e.clientX;render()}}
  function snapshot(){
  const {size:detected,sides,yaw,assumed,extentAxes}=model
- return {...model.capture,fit:{size:detected,sides,yaw:yaw??model.capture.ref.yaw,assumed,extentAxes,slopes:model.slopes},
+ return {...model.capture,fit:{size:detected,sides,yaw:yaw??model.capture.ref.yaw,assumed,extentAxes,robust:model.robust,tape:model.tape,angleHint:model.angleHint,ridges:model.ridges,slopes:model.slopes},
  scale:size.map((v,i)=>v/detected[i]),review:structuredClone(draft),colors:colors.slice(),materials:mats.slice(),
  reviewedMm:model.points.map(p=>[Math.round(p[0]*1000),Math.round(p[1]*1000),Math.round(p[2]*1000)])}
  }
- const log=model.capture.replay.diagnostics
- $('scanStatus').textContent=log.poses.length.toLocaleString()+' poses · '+log.anchors.length+' anchor marks · '+log.motion.length.toLocaleString()+' motion samples · '+log.native.length+' native depth grids'
+ const log=model.capture.replay?.diagnostics
+ $('scanStatus').textContent=!log?'':log.poses.length.toLocaleString()+' poses · '+log.anchors.length+' anchor marks · '+log.motion.length.toLocaleString()+' motion samples · '+log.native.length+' native depth grids'
  $('shareScan').onclick=()=>FullExport.send(true,snapshot(),$('scanStatus'))
  $('saveScan').onclick=()=>FullExport.send(false,snapshot(),$('scanStatus'))
  $('reject').onclick=()=>modal.close()

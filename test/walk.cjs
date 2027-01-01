@@ -153,3 +153,24 @@ test('the speaker line can correct an almost sideways initial room heading',()=>
  pins[1]=[1,0,0]
  assert(!Walk.fit([],ref,true,options).speakerAligned)
 })
+
+test('re-fit keeps the source intact and resists scattered ceiling returns',()=>{
+ const cloud=[],scan={ref:{origin:[0,0,0],yaw:.2},cloud}
+ for(let k=0;k<3;k++)for(const sign of [-1,1]){
+ const half=[1600,2400,1150],u=(k+1)%3,v=(k+2)%3
+ for(let a=-half[u];a<half[u];a+=100)for(let b=-half[v];b<half[v];b+=100){
+ const p=[];p[k]=sign*half[k];p[u]=a;p[v]=b
+ cloud.push([...p,-1,30])
+ }
+ }
+ for(let i=0;i<2400;i++)cloud.push([i*31%3200-1600,i*73%4800-2400,1300+i*17%850,-1,2])
+ const original=JSON.stringify(scan)
+ const free=Walk.refit(scan)
+ assert(free.robust)
+ assert.deepEqual(free.size,[3.2,4.8,2.3])
+ const tape=[3.25,4.88,2.29],fixed=Walk.refit(scan,{tape,angleHint:45})
+ assert.deepEqual(fixed.size,tape)
+ assert.deepEqual(fixed.slopes,[null,null,null,null])
+ for(let k=0;k<3;k++)assert(Math.abs(fixed.sides[2*k+1].value-fixed.sides[2*k].value-tape[k])<1e-8)
+ assert.equal(JSON.stringify(scan),original)
+})
