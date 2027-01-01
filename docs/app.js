@@ -40,12 +40,14 @@ function slopeFields(){
  $('slopes').append(row)
  })
 }
-function persist(){try{localStorage.setItem('room-v1',JSON.stringify(state))}catch{notice('Device storage full. Export this project before closing.')}}
+function persist(){return ProjectStore.save()}
 function tab(id){
  if(busy)return notice('Finish or cancel the current capture first.')
  if(id!=='measure')release()
  all('section').forEach(s=>s.hidden=s.id!==id)
  all('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===id))
+ if(id==='study')Study.show()
+ if(id==='measure')Study.target()
  if(id==='results'){inspected=null;compare()}
  window.scrollTo(0,0)
 }
@@ -201,33 +203,38 @@ $('open').onchange=async e=>{
  try{
  const s=await FullExport.unpack(f)
  if(!validGeometry(s.g)||![6,10].includes(s.colors.length)||!s.colors.every(c=>/^#[a-f0-9]{6}$/i.test(c))||s.materials.length!==s.colors.length||!s.materials.every(n=>Number.isInteger(n)&&materials[n])||!Array.isArray(s.cal)||typeof s.calName!=='string'||!s.takes.every(t=>validGeometry(t.g)&&typeof t.name==='string'&&t.channels.length===3&&t.channels.every(c=>c.length===7&&c.every(b=>b.e.length===400&&b.e.every(Number.isFinite)&&Number.isFinite(b.level)&&Number.isFinite(b.late)&&Number.isFinite(b.tail)))&&Array.isArray(t.snr)&&Number.isFinite(t.ppm)))throw Error()
+ for(const t of s.takes)if(t.impulses){
+ if(!Array.isArray(t.impulses)||t.impulses.length!==3||!Array.isArray(t.snr)||t.snr.length!==3||!t.snr.every(Number.isFinite)||!Number.isFinite(t.residual)||!Number.isFinite(t.peak))throw Error()
+ t.impulses.forEach(Inverse.unpack)
+ }
+ if(!Array.isArray(s.studyOrigin)||s.studyOrigin.length!==3||!s.studyOrigin.every(Number.isFinite))delete s.studyOrigin
  const scan=s.fullExport?.scan
  if(scan&&(!Array.isArray(scan.cloud)||scan.cloud.length>250000||!scan.cloud.every(p=>Array.isArray(p)&&p.length===5&&p.every(Number.isFinite))))throw Error()
  delete s.fullExport
  if(confirm('Replace this local project with the selected project?')){
  state=s
  const saved=await FullExport.retain(scan)
- persist()
- if(saved)location.reload()
+ const stored=await persist()
+ if(saved&&stored)location.reload()
  else notice('Full scan available for this session only. Keep the original file.')
  }
  }catch{notice('Invalid RoomMeter project.')}
  e.target.value=''
 }
-function saveTake(t){
- state.takes.push({...t,g:structuredClone(state.g),materials:state.materials.slice(),cal:JSON.stringify(state.cal),name:$('take').value.trim()||'Take '+(state.takes.length+1)})
- $('take').value='';samples=null;$('demo').textContent='Explore demo';persist();list();tab('results')
+async function saveTake(t){
+ state.studySettings=$('avrSettings').value.trim();state.takes.push({...t,setup:state.studySettings,series:$('captureSeries').value.trim()||'Baseline',date:new Date().toISOString(),g:structuredClone(state.g),materials:state.materials.slice(),cal:JSON.stringify(state.cal),name:$('take').value.trim()||'Take '+(state.takes.length+1)})
+ $('take').value='';samples=null;$('demo').textContent='Explore demo';list();tab('results');return await persist()
 }
 function list(){
  $('takes').replaceChildren()
  if(!state.takes.length)$('takes').textContent='No recordings saved yet.'
  state.takes.forEach((t,i)=>{
  const d=document.createElement('div'),b=document.createElement('button'),x=document.createElement('span')
- d.className='line';x.textContent=t.name;b.textContent='Remove'
+ d.className='line';x.textContent=(t.series?t.series+' · ':'')+t.name;b.textContent='Remove'
  b.onclick=()=>{if(confirm('Remove this take?')){state.takes.splice(i,1);persist();list()}}
  d.append(x,b);$('takes').append(d)
  })
- const names=(samples||state.takes).map(t=>t.name)
+ const names=(samples||state.takes).map(t=>(t.series?t.series+' · ':'')+t.name)
  options($('before'),names);options($('after'),['No comparison',...names])
  $('after').selectedIndex=names.length>1?names.length:0
  $('take').placeholder=state.takes.length?'After treatment':'Before treatment'

@@ -1,0 +1,19 @@
+#study .controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:12px}
+#study .controls>*{min-width:0}
+#study .controls select,#study input:not([type=checkbox]){width:100%;min-width:0}
+#study canvas{width:100%;height:auto;cursor:crosshair;display:block;aspect-ratio:1100/310}
+#progressStudy,#effects,#issues{display:flex;gap:6px;flex-wrap:wrap}
+#issues p,#issues b{width:100%;margin:3px 0}
+#effects button{text-align:left;flex:1 1 42%}
+#study .studied,#study .evGood{background:#daf8ed;color:#096150;border:1px solid #8ad7ba}
+#study .stage select{background:#25434c;color:white}
+#study .stage .controls{margin-top:10px}
+#study .stage label{color:#b9d5d5}
+#study details,#qualityStudy{margin-top:14px}
+#study summary{cursor:pointer;font-weight:650}
+#study #qualityStudy p,#study #trialPoint{color:#944319}
+#study button{white-space:normal}
+#invFace{max-width:100%}
+#study .heading{flex-wrap:wrap}
+#study .line{flex-wrap:wrap}
+@media(max-width:800px){#study .controls{grid-template-columns:1fr}#study .stage .controls{gap:6px}nav button{padding:9px 4px;font-size:13px}#study .heading h1{font-size:24px}#study .stage .line label{width:100%}#study .stage{padding:12px}#study canvas{margin:10px 0}}

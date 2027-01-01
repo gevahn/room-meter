@@ -175,7 +175,7 @@ $('tagGo').onclick=async()=>{
  const space=await session.requestReferenceSpace('local')
  if(ended)return
  space.addEventListener?.('reset',()=>stop('Tracking origin changed. Restart the marker scan.'))
- worker=new Worker('tag-worker.js?v=1.48.0')
+ worker=new Worker('tag-worker.js?v=1.49.0')
  worker.onerror=()=>stop('Tag reader failed to load. Reload and try again.')
  worker.onmessage=({data})=>{
  if(ended||!pending)return

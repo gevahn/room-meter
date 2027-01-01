@@ -1,6 +1,7 @@
 'use strict'
-if(typeof importScripts==='function')importScripts('acoustics.js')
+if(typeof importScripts==='function')importScripts('acoustics.js?v=1.49.0','inverse.js?v=1.49.0')
 const Ac=typeof module==='undefined'?Room:require('./acoustics')
+const Inv=typeof module==='undefined'?Inverse:require('./inverse')
 const {fs,db}=Ac
 function fft(x,y,inv=false){
  const n=x.length
@@ -87,6 +88,7 @@ function extract(a,clock,ch,cal){
  for(let j=24000;j<32000;j++)noise+=ir[j]**2
  const snr=db(peak**2/(noise/8000+1e-22))
  if(!Number.isFinite(snr)||snr<32||peak<1e-6)throw Error(['Left','Center','Right'][ch]+' sweep is weak or missing. Check routing, clipping and room noise.')
+ const impulse=Inv.pack(ir)
  fft(ir,im)
  const result=Ac.bands.map(f=>{
  const r=new Float64Array(size),h=r.slice()
@@ -109,9 +111,9 @@ function extract(a,clock,ch,cal){
  for(let i=477+j*6;i<483+j*6;i++)sum+=r[i]**2
  return +((sum/direct).toPrecision(5))
  })
- return {e,tail:floor/8000*6/direct,level:db(power/weight),late:db(late/(early+direct))}
+ return {e,decay:Inv.decay(r),tail:floor/8000*6/direct,level:db(power/weight),late:db(late/(early+direct))}
  })
- return {result,snr:Math.round(snr),lag:(at-3360)/48}
+ return {result,impulse,snr:Math.round(snr),lag:(at-3360)/48}
 }
 function analyze({samples,rate,cal,light=[],origin=0}){
  if(samples.length<18.1*rate)throw Error('Recording too short. Include all four timing signals.')
@@ -124,8 +126,8 @@ function analyze({samples,rate,cal,light=[],origin=0}){
  }
  if(peak>=.999)throw Error('Mic clipped. Lower playback volume and repeat.')
  const c=sync(a),data=[0,1,2].map(s=>extract(a,c,s,cal))
- return {channels:data.map(d=>d.result),snr:data.map(d=>d.snr),lag:data.map(d=>d.lag),ppm:c.ppm,residual:c.residual,peak:db(peak**2),optical:optical(light,c.marks.map(p=>origin+p/48))}
+ return {impulses:data.map(d=>d.impulse),channels:data.map(d=>d.result),snr:data.map(d=>d.snr),lag:data.map(d=>d.lag),ppm:c.ppm,residual:c.residual,peak:db(peak**2),optical:optical(light,c.marks.map(p=>origin+p/48))}
 }
 if(typeof module!=='undefined')module.exports={analyze,fft,optical}
-else self.onmessage=e=>{try{postMessage(analyze(e.data))}catch(error){postMessage({error:error.message})}}
+else if(typeof document==='undefined')self.onmessage=e=>{try{postMessage(analyze(e.data))}catch(error){postMessage({error:error.message})}}
 

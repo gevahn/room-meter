@@ -195,7 +195,7 @@ function beginAnalysis(generation){
  meter.width=320;meter.height=200
  const mc=meter.getContext('2d',{willReadFrequently:true})
  try{
- worker=new Worker('tag-worker.js?v=1.48.0&photo=1')
+ worker=new Worker('tag-worker.js?v=1.49.0&photo=1')
  worker.onerror=()=>{worker?.terminate();worker=null;waiting=false;say('Tag preview unavailable. Capture still works.')}
  }catch{worker=null}
  function detect(w,h,gray,now){

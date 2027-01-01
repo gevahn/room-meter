@@ -79,7 +79,7 @@ function driftReader(gl,edge,log){
  const stop=()=>{worker?.terminate();worker=null;pending=null;read=null}
  const fail=()=>{log.events.push({t:performance.now(),camera:'unavailable'});stop();say('Tag camera unavailable · continuing with depth only')}
  try{
- worker=new Worker('tag-worker.js?v=1.48.0&walk=1')
+ worker=new Worker('tag-worker.js?v=1.49.0&walk=1')
  worker.onerror=fail
  worker.onmessage=({data})=>{
  if(!pending)return
@@ -178,7 +178,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.48.0')
+ worker=new Worker('live-fit.js?v=1.49.0')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
@@ -304,7 +304,7 @@ $('walkGo').onclick=async()=>{
  finalize(report)
  }
  try{
- solver=new Worker('bundle-worker.js?v=1.48.0')
+ solver=new Worker('bundle-worker.js?v=1.49.0')
  solver.onmessage=e=>complete(e.data)
  solver.onerror=()=>complete({reason:'Pose solver unavailable'})
  const graph=history.graphInput()

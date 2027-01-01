@@ -10,7 +10,7 @@ function release(){
 }
 function controls(active){
  busy=active
- for(let id of ['mic','optical','cal','uncal','take'])$(id).disabled=active
+ for(let id of ['mic','optical','cal','uncal','take','captureSeries','avrSettings'])$(id).disabled=active
  $('stop').hidden=!active;$('enable').hidden=active
 }
 function cancel(message){
@@ -101,12 +101,12 @@ function finish(){
  const samples=new Float32Array(chunks.length*2048)
  chunks.forEach((v,i)=>samples.set(v,i*2048));chunks=[]
  try{
- job=new Worker('dsp.js')
+ job=new Worker('dsp.js?v=1.49.0')
  job.onerror=e=>cancel('Analysis failed. '+e.message)
- job.onmessage=({data})=>{
+ job.onmessage=async({data})=>{
  if(data.error)return cancel(data.error)
  const result={...meta,...data,calName:state.calName}
- cancel('Take saved on this device.');saveTake(result)
+ cancel('Saving take…');const stored=await saveTake(result);statusText(stored?'Take saved on this device.':'In memory only. Export before closing.')
  }
  job.postMessage({samples,rate,origin,light,cal:state.cal},[samples.buffer]);light=[]
  }catch(e){cancel(e.message)}

@@ -22,7 +22,7 @@ const FullExport=(()=>{
  function describe(){
  $('refitOptions').hidden=!current?.scan?.ref?.origin||!current.scan.cloud?.length
  $('boxDims').textContent=state.g.size.join(' × ')+' m'
- $('shareInfo').textContent=current?'Includes '+current.scan.cloud.length.toLocaleString()+' scan points, '+(current.scan.photo?'photo poses and tag measurements, ':current.scan.replay?'time-indexed depth and camera poses, ':'')+'calibration and all measured summaries. No images or audio.':'Includes all saved project data. No full scan is available for this project.'
+ $('shareInfo').textContent=current?'Includes '+current.scan.cloud.length.toLocaleString()+' scan points, '+(current.scan.photo?'photo poses and tag measurements, ':current.scan.replay?'time-indexed depth and camera poses, ':'')+'calibration and all measured summaries. Includes measured impulses when available. No images or raw mic recordings.':'Includes all saved project data. No full scan is available for this project.'
  }
  async function retain(scan){
  current=scan?{id:crypto.randomUUID(),scan}:null
@@ -84,6 +84,7 @@ const FullExport=(()=>{
  }catch{status.textContent='Could not create the export. Try again with more free memory.'}
  }
  async function load(){
+ await ProjectStore.restore()
  $('save').disabled=$('share').disabled=true
  try{
  if(state.scanId){
