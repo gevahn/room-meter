@@ -3,11 +3,11 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src blob: data:; media-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#0c252c">
-<title>RoomMeter · Guided photos v1.47.1</title>
-<link rel="stylesheet" href="photos.css?v=1.47.1">
+<title>RoomMeter · Guided photos v1.48.0</title>
+<link rel="stylesheet" href="photos.css?v=1.48.0">
 </head>
 <body>
-<header><a href="./" aria-label="Back to RoomMeter">‹ RoomMeter</a><span>GUIDED PHOTOS</span><small>v1.47.1</small></header>
+<header><a href="./" aria-label="Back to RoomMeter">‹ RoomMeter</a><nav><a id="stillsLink" href="photos.html?v=1.48.0">Photos</a><a id="movieLink" href="photos.html?v=1.48.0&amp;video=1">Video</a></nav><small>v1.48.0</small></header>
 <main>
 <section id="viewer">
 <div id="frame"><video id="preview" playsinline muted></video><canvas id="overlay"></canvas></div>
@@ -18,17 +18,25 @@
 <div id="guide" hidden></div>
 </section>
 <aside>
-<div class="row"><strong id="count">0 photos</strong><span id="bytes">On this device</span></div>
+<div id="moviePanel" hidden>
+<div class="row"><strong id="clock">00:00</strong><span id="videoSize">Local video</span></div>
+<div id="sensors">Checking motion sensors…</div>
+</div>
+<div class="row" data-still><strong id="count">0 photos</strong><span id="bytes">On this device</span></div>
 <p id="notice" role="status">Loading local photos…</p>
 <div id="settings" hidden>
 <label>Camera<select id="camera"></select></label>
 <div class="row"><label id="zoomBox" hidden>Zoom<select id="zoom"></select></label><span id="resolution"></span><button id="stop">Stop</button></div>
 <p id="locked"></p>
-<label class="auto"><input id="automatic" type="checkbox"> Auto when steady</label>
+<label class="auto" data-still><input id="automatic" type="checkbox"> Auto when steady</label>
 </div>
-<div class="row"><button id="shutter" class="primary" disabled>Capture</button><button id="undo" disabled>Undo last</button></div>
+<div id="videoActions" hidden>
+<button class="primary" id="record" disabled>Record video</button>
+<div class="row"><button id="videoZip" disabled>Download ZIP</button><button id="videoClear" disabled>Clear</button></div>
+</div>
+<div class="row" data-still><button id="shutter" class="primary" disabled>Capture</button><button id="undo" disabled>Undo last</button></div>
 <div id="strip" aria-label="Recent photos"></div>
-<div class="row"><button id="download" disabled>Download ZIP</button><button id="reset" disabled>Clear set</button></div>
+<div class="row" data-still><button id="download" disabled>Download ZIP</button><button id="reset" disabled>Clear set</button></div>
 </aside>
 </main>
 <section class="info">
@@ -36,9 +44,12 @@
 <div id="coverage"></div>
 <p id="angleNote">Aim up, level and down. Direction estimates require phone orientation data.</p>
 <div id="tags"></div><p id="tagNote">No need for two markers in a shot.</p></div>
-<div><h2>How to scan</h2>
+<div data-still><h2>How to scan</h2>
 <p>Keep the same lens, zoom and orientation for 30–50 photos. Step sideways 20–40 cm between shots. Keep about 70% of the previous view in frame. Take a few closer shots of one fixed tag from different positions for scale. The rest can use overlapping scene detail alone. Auto capture waits for a changed view, then a steady hold.</p>
 <p>Only still photos are saved in this browser. No uploads or recording. A ZIP includes the JPEGs and capture notes. Download before clearing browser data, then transfer via USB and select the ZIP in RoomMeter on your computer.</p></div>
+<div id="movieHelp" hidden><h2>One continuous walk</h2>
+<p>Start level facing the screen. Hold for a second, then walk slowly sideways. Keep the same lens and orientation. Revisit a fixed tag from different positions. Include floor, ceiling and corners. Aim for 1–3 minutes. Keep this tab visible. Recording stops at 10 minutes or about 1.25 GB, whichever comes first.</p>
+<p>Video stays in this browser with motion data when available. No microphone or uploads. Stop and download before clearing. Transfer the ZIP over USB and choose it in RoomMeter on the desktop. The desktop picks the frames.</p></div>
 </section>
-<script src="photo-zip.js?v=1.47.1"></script><script src="guided.js?v=1.47.1"></script>
+<script src="photo-zip.js?v=1.48.0"></script><script src="movie.js?v=1.48.0"></script><script src="guided.js?v=1.48.0"></script>
 </body></html>

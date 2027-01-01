@@ -6,6 +6,16 @@ const small=document.createElement('canvas');small.width=64;small.height=40
 const sc=small.getContext('2d',{willReadFrequently:true})
 const say=t=>el('notice').textContent=t
 let db,shots=[],stream,worker,busy=false,epoch=0,timer,frame=null,prev=null,steady=0,angle=null,lastSnap=0,zoom=1,devices=[]
+const videoMode=new URLSearchParams(location.search).get('video')==='1'
+el(videoMode?'movieLink':'stillsLink').setAttribute('aria-current','page')
+const movie=videoMode?localMovie({el,video,say,refresh:controls,render}):null
+if(movie){
+ for(const item of document.querySelectorAll('[data-still],#strip'))item.hidden=true
+ for(const id of ['moviePanel','movieHelp','videoActions'])el(id).hidden=false
+ el('record').onclick=()=>movie.begin(stream,zoom)
+ el('videoZip').onclick=movie.download
+ el('videoClear').onclick=movie.clear
+}
 const first=()=>shots[0],last=()=>shots.at(-1)
 function transact(mode,fn){
  return new Promise((resolve,reject)=>{
@@ -19,6 +29,7 @@ function controls(){
  el('settings').hidden=!live
  el('hud').hidden=el('guide').hidden=!live
  el('intro').hidden=live
+ if(movie){movie.controls(live,busy);return}
  el('start').disabled=busy||!db||pending>0
  el('shutter').disabled=!live||busy||pending>=2||!frame||shots.length>=100
  el('camera').disabled=el('zoom').disabled=busy||locked
@@ -32,13 +43,14 @@ function controls(){
 function render(){
  controls()
  const strip=el('strip');strip.replaceChildren()
+ const readings=movie?movie.views:shots
  const counts=new Map()
- for(const shot of shots)for(const id of shot.ids)counts.set(id,(counts.get(id)||0)+1)
+ for(const shot of readings)for(const id of shot.ids)counts.set(id,(counts.get(id)||0)+1)
  for(const shot of shots.slice(-4)){
  const img=document.createElement('img');img.src=shot.thumb;img.alt='Photo '+(shots.indexOf(shot)+1);strip.append(img)
  }
- const bins=Array.from({length:3},()=>new Array(12).fill(0)),origin=shots.find(s=>s.angle)?.angle
- for(const {angle:a} of shots)if(a){
+ const bins=Array.from({length:3},()=>new Array(12).fill(0)),origin=readings.find(s=>s.angle)?.angle
+ for(const {angle:a} of readings)if(a){
  const index=(Math.round((a[0]-origin[0])/30)+24)%12
  bins[a[1]>20?0:a[1]<-20?2:1][index]++
  }
@@ -50,7 +62,7 @@ function render(){
  }
  }
  el('angleNote').textContent=origin?'30° sectors clockwise from the first heading. Amber means one photo. Counts estimate direction only.':'No recorded headings yet. Use tag repeats to check coverage if orientation is unavailable.'
- el('summary').textContent=shots.length?[...counts.values()].filter(n=>n>=2).length+' repeated IDs for scale · '+shots.length+' views':'Visit each direction from more than one position.'
+ el('summary').textContent=readings.length?[...counts.values()].filter(n=>n>=2).length+' repeated IDs · '+readings.length+(movie?' preview samples':' views'):'Visit each direction from more than one position.'
  el('tags').replaceChildren()
  for(const [id,n] of [...counts].sort((a,b)=>a[0]-b[0])){
  const badge=document.createElement('span');badge.textContent='#'+id+' × '+n;badge.className=n===1?'once':'good';el('tags').append(badge)
@@ -65,6 +77,7 @@ function orientation(e){
  angle=[Math.round(Math.atan2(x,y)*180/Math.PI),Math.round(Math.asin(-Math.cos(b)*Math.cos(g))*180/Math.PI)]
 }
 function stop(){
+ movie?.hide()
  epoch++;clearInterval(timer);worker?.terminate();worker=null
  stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null
  window.removeEventListener('deviceorientation',orientation)
@@ -129,7 +142,8 @@ async function open(id,retry=0){
  if(first()&&Math.abs(first().zoom-zoom)>.01)throw Error('Could not restore the original zoom. Download this set first.')
  layout()
  window.addEventListener('deviceorientation',orientation)
- say(shots.length?'Resumed local set. Match the last view.':'Choose your lens, then take the first shot facing the screen.')
+ movie?.watch()
+ say(movie?'Choose a lens and tap Record video.':shots.length?'Resumed local set. Match the last view.':'Choose your lens, then take the first shot facing the screen.')
  el('guide').textContent='Checking image…'
  beginAnalysis(generation)
  }catch(e){
@@ -181,7 +195,7 @@ function beginAnalysis(generation){
  meter.width=320;meter.height=200
  const mc=meter.getContext('2d',{willReadFrequently:true})
  try{
- worker=new Worker('tag-worker.js?v=1.47.1&photo=1')
+ worker=new Worker('tag-worker.js?v=1.48.0&photo=1')
  worker.onerror=()=>{worker?.terminate();worker=null;waiting=false;say('Tag preview unavailable. Capture still works.')}
  }catch{worker=null}
  function detect(w,h,gray,now){
@@ -255,6 +269,13 @@ function beginAnalysis(generation){
  frame={ids,centers,light,detail,overlap,gray,width:w,height:h,time:now}
  el('reading').textContent=(ids.length?ids.length+' tag'+(ids.length>1?'s':''):'Scene detail')+' · '+(angle?angle[1]+'° tilt':light+' / 255 light')
  el('linked').textContent=prior?(overlap==null?'Keep views overlapping':'~'+overlap+'% overlap'):'First view'
+ if(movie){
+ movie.view(frame,angle,warning)
+ el('linked').textContent=movie.rec()?'● Recording':'Video'
+ el('guide').textContent=w<h?'Rotate to landscape before recording':light<28?'Low light':light>225?'Too bright':detail<3?'Soft or low texture':movie.rec()?'Move slowly · keep views overlapping':'Start level and face the screen'
+ detect(w,h,gray,now)
+ return
+ }
  const gap=prior&&overlap!=null&&overlap<50
  el('guide').textContent=warning||(gap?'Low overlap · add a bridging view':el('automatic').checked&&prior?'Auto ready':'Ready · Capture')
  if(!warning&&el('automatic').checked&&prior&&now-lastSnap>=700&&shots.length<100)capture()
@@ -331,6 +352,6 @@ async function init(){
  render()
  }catch{say('Local storage unavailable. Allow site storage to capture a set.')}
 }
-init()
+if(movie)movie.init();else init()
 })()
 

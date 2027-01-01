@@ -79,7 +79,7 @@ function driftReader(gl,edge,log){
  const stop=()=>{worker?.terminate();worker=null;pending=null;read=null}
  const fail=()=>{log.events.push({t:performance.now(),camera:'unavailable'});stop();say('Tag camera unavailable · continuing with depth only')}
  try{
- worker=new Worker('tag-worker.js?v=1.47.1&walk=1')
+ worker=new Worker('tag-worker.js?v=1.48.0&walk=1')
  worker.onerror=fail
  worker.onmessage=({data})=>{
  if(!pending)return
@@ -178,7 +178,7 @@ $('walkGo').onclick=async()=>{
  }
  function startWorker(){
  try{
- worker=new Worker('live-fit.js?v=1.47.1')
+ worker=new Worker('live-fit.js?v=1.48.0')
  worker.onmessage=({data})=>{
  fitting=false
  if(!ref||ended)return
@@ -304,7 +304,7 @@ $('walkGo').onclick=async()=>{
  finalize(report)
  }
  try{
- solver=new Worker('bundle-worker.js?v=1.47.1')
+ solver=new Worker('bundle-worker.js?v=1.48.0')
  solver.onmessage=e=>complete(e.data)
  solver.onerror=()=>complete({reason:'Pose solver unavailable'})
  const graph=history.graphInput()
@@ -467,7 +467,7 @@ if(window.roomPhotos){
  $('photoReport').hidden=false
  $('photoRows').replaceChildren(...rows.map(row=>{
  const shared=row.ids.filter(id=>counts.get(id)>1)
- const el=$el('div',(names[row.index-1]||'Photo '+row.index)+' · '+(row.ids.length?'Tags '+row.ids.join(', '):'Scene detail only')+(row.ids.length&&!shared.length?' · single sighting':'')+(row.brightness<38?' · dark':'')+(row.sharpness<15?' · low detail':'')+(missing.includes(row.index)?' · unregistered':''))
+ const el=$el('div',(names[row.index-1]||(row.timeMs!=null?'Frame at '+(row.timeMs/1000).toFixed(2)+' s':'Photo '+row.index))+' · '+(row.ids.length?'Tags '+row.ids.join(', '):'Scene detail only')+(row.ids.length&&!shared.length?' · single sighting':'')+(row.brightness<38?' · dark':'')+(row.sharpness<15?' · low detail':'')+(missing.includes(row.index)?' · unregistered':''))
  if(missing.includes(row.index))el.style.color='#9d4718'
  return el
  }))
@@ -511,14 +511,14 @@ if(window.roomPhotos){
  candidate.initialRoom=structuredClone(state.g)
  const q=candidate.photo
  report(q.quality,q.missing)
- status.textContent=photoSummary(q)+' First registered view '+(names[q.first-1]||'photo '+q.first)+'. '+(q.first!==1?'Front alignment may be wrong. ':'')+(q.markers.length<2?'Only one scale reference. Verify with tape. ':'')+(q.missing.length?'Inspect missing views before applying.':'')
+ status.textContent=photoSummary(q)+' First registered view '+(q.video?(q.video.keyframes[q.first-1].ms/1000).toFixed(2)+' s':names[q.first-1]||'photo '+q.first)+'. '+(q.first!==1?'Front alignment may be wrong. ':'')+(q.markers.length<2?'Only one scale reference. Verify with tape. ':'')+(q.missing.length?'Inspect missing views before applying.':'')
  $('photoReview').hidden=false
  }catch(err){status.textContent='Could not complete reconstruction. '+err.message}
  finally{busy(false)}
  }
 }
 function photoSummary(q){
- return q.registered+'/'+q.total+' photos registered · '+q.markers.length+' scale tags · '+q.error+' px reprojection error · '+q.sparse.toLocaleString()+' feature points · '+q.dense.toLocaleString()+' stereo cells.'
+ return q.registered+'/'+q.total+(q.video?' keyframes registered from '+q.video.frames+' frames · '+q.video.gyroSamples+' gyro and '+q.video.accelSamples+' accel samples · ':' photos registered · ')+q.markers.length+' scale tags · '+q.error+' px reprojection error · '+q.sparse.toLocaleString()+' feature points · '+q.dense.toLocaleString()+' stereo cells.'
 }
 function review(model,pins,want){
  if(model.capture.photo)$('walkReview').querySelector('small').textContent='PHOTOGRAMMETRY · REVIEW'

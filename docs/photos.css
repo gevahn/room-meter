@@ -20,3 +20,6 @@ p{margin:8px 0 12px;color:#bfd5d7;font-size:14px}#notice{color:#ffdd98}#locked{f
 [hidden]{display:none!important}
 @media(max-width:720px) and (orientation:portrait){main,.info{grid-template-columns:1fr}#viewer{height:clamp(275px,42dvh,550px)}header{padding:11px 0}main{gap:9px}aside{padding:12px}}
 @media(orientation:landscape) and (max-height:610px){body{font-size:13px}header{padding:5px 0}main{grid-template-columns:1fr 272px;gap:8px}#viewer,aside{height:calc(100dvh - 37px);min-height:0}aside{overflow:auto;padding:9px}#notice,#locked{font-size:12px;margin:3px 0}strong{font-size:17px}select,button{padding:6px 8px;min-height:34px}select{margin:2px 0}.auto,#strip{margin:4px 0}#strip img{height:34px}#intro b{font-size:18px}#hud,#guide{font-size:12px}}
+
+nav{display:flex;gap:3px;background:#15363d;border-radius:10px;padding:3px}nav a{padding:5px 12px;border-radius:7px;font-size:14px}nav [aria-current]{background:#64e1bc;color:#08272a}#record{width:100%;margin:5px 0 10px}#record.active{background:#fd886c;color:#241313}#clock{font-variant-numeric:tabular-nums}#sensors{font-size:13px;color:#a9e3d4}#sensors.warn{color:#ffcd83}#videoSize{font-size:13px}
+@media(max-width:390px){nav a{padding:5px 8px}header small{font-size:10px}}
